@@ -1245,6 +1245,83 @@ body[data-view="home"] .toast {
   color: #ffd296;
 }
 
+.hi-res-block {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.hi-res-block[hidden],
+.calib-box[hidden],
+.calib-progress-wrap[hidden],
+.calib-result-row[hidden],
+.mini-file-btn[hidden],
+.mini-clear-btn[hidden] {
+  display: none;
+}
+
+.calib-box {
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 200, 140, 0.2);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.calib-progress-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.calib-progress-track {
+  width: 100%;
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  overflow: hidden;
+}
+
+.calib-progress-fill {
+  width: 0%;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #ffd480 0%, #ff8236 100%);
+  transition: width 0.2s ease;
+}
+
+.calib-progress-text {
+  font-size: 11px;
+  color: #ffdcb3;
+}
+
+.calib-result-row {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.calib-badge {
+  font-size: 11px;
+  line-height: 1.45;
+  color: #a7f3d0;
+  font-weight: 600;
+}
+
+.calib-mini-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.mini-file-btn.active {
+  border-color: rgba(103, 232, 249, 0.72);
+  background: rgba(34, 211, 238, 0.18);
+  color: #a5f3fc;
+}
+
 .form-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;

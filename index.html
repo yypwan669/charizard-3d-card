@@ -281,12 +281,22 @@
 
             <div class="upload-meta">
               <label class="check-row">
-                <input id="autoSmoothCheck" type="checkbox" checked />
-                <span>浏览器自动防撕裂平滑</span>
+                <input id="calibrateCheck" type="checkbox" checked />
+                <span>手机端完整精修校准</span>
               </label>
               <p class="upload-tip">
-                直接传 AI 刚生成的 2×2 拼图建议勾选；已经过脚本校准的图可取消勾选。
+                自动去黑边、Edge-NCC 对齐四象限、防撕裂平滑与法线极性校正。
               </p>
+              <div class="hi-res-block" id="hiResRow">
+                <div class="back-upload-row">
+                  <label class="mini-file-btn">
+                    <span>＋ 高清 2D 原画回贴（可选）</span>
+                    <input id="hiResFileInput" type="file" accept="image/*" hidden />
+                  </label>
+                  <button class="mini-clear-btn" id="clearHiResBtn" type="button" hidden>清除</button>
+                </div>
+                <div class="back-hint" id="hiResHint">可选：叠加高清原图提升清晰度</div>
+              </div>
               <div class="back-upload-row">
                 <label class="mini-file-btn">
                   <span>自定义卡背图</span>
@@ -295,6 +305,22 @@
                 <button class="mini-clear-btn" id="clearBackBtn" type="button" hidden>清除卡背</button>
               </div>
               <div class="back-hint" id="backFileHint">未选择自定义卡背（使用内置款）</div>
+            </div>
+          </div>
+
+          <div class="calib-box" id="calibBox" hidden>
+            <div class="calib-progress-wrap" id="calibProgressWrap">
+              <div class="calib-progress-track">
+                <div class="calib-progress-fill" id="calibProgressBar"></div>
+              </div>
+              <div class="calib-progress-text" id="calibProgressText">准备处理...</div>
+            </div>
+            <div class="calib-result-row" id="calibResultRow" hidden>
+              <div class="calib-badge" id="calibReportText">✓ 校准完成</div>
+              <div class="calib-mini-actions">
+                <button class="mini-file-btn" id="toggleVerifyBtn" type="button">查看对齐校验</button>
+                <button class="mini-file-btn" id="downloadCalibBtn" type="button">导出 2×2 图</button>
+              </div>
             </div>
           </div>
 

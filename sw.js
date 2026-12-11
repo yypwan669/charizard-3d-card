@@ -1,4 +1,4 @@
-const CACHE_NAME = 'charizard-h5-v4';
+const CACHE_NAME = 'charizard-h5-v5';
 
 const PRECACHE_URLS = [
   './',
@@ -7,6 +7,8 @@ const PRECACHE_URLS = [
   './app.js',
   './storage.js',
   './features.js',
+  './gbuffer-processor.js',
+  './gbuffer-worker.js',
   './relight-card.js',
   './cards.json',
   './manifest.json',

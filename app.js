@@ -15,6 +15,7 @@ import {
   createPackOpener,
   createShowcaseRecorder,
 } from './features.js';
+import { calibrateGbufferInBrowser } from './gbuffer-processor.js';
 
 const BACK_STYLE_NAMES = {
   gemini: 'Gemini 星芒',
@@ -103,7 +104,20 @@ const importForm = document.getElementById('importForm');
 const sheetFileInput = document.getElementById('sheetFileInput');
 const sheetPreviewImg = document.getElementById('sheetPreviewImg');
 const sheetPreviewEmpty = document.getElementById('sheetPreviewEmpty');
-const autoSmoothCheck = document.getElementById('autoSmoothCheck');
+const calibrateCheck = document.getElementById('calibrateCheck');
+const hiResRow = document.getElementById('hiResRow');
+const hiResFileInput = document.getElementById('hiResFileInput');
+const clearHiResBtn = document.getElementById('clearHiResBtn');
+const hiResHint = document.getElementById('hiResHint');
+const calibBox = document.getElementById('calibBox');
+const calibProgressWrap = document.getElementById('calibProgressWrap');
+const calibProgressBar = document.getElementById('calibProgressBar');
+const calibProgressText = document.getElementById('calibProgressText');
+const calibResultRow = document.getElementById('calibResultRow');
+const calibReportText = document.getElementById('calibReportText');
+const toggleVerifyBtn = document.getElementById('toggleVerifyBtn');
+const downloadCalibBtn = document.getElementById('downloadCalibBtn');
+const submitImportBtn = document.getElementById('submitImportBtn');
 const backFileInput = document.getElementById('backFileInput');
 const backFileHint = document.getElementById('backFileHint');
 const clearBackBtn = document.getElementById('clearBackBtn');
@@ -123,6 +137,12 @@ let editingCardId = null;
 let pendingSheet = null;
 let pendingBackBlob = undefined;
 let importPreviewUrl = '';
+let rawSheetFile = null;
+let rawHiResFile = null;
+let pendingVerifyUrl = '';
+let showingVerify = false;
+let isCalibrating = false;
+let calibRunId = 0;
 
 let toastTimer = 0;
 function showToast(msg, duration = 2300) {
@@ -456,19 +476,43 @@ closeBackupBtn.addEventListener('click', () => setBackupOpen(false));
 
 // Import / Edit Modal
 function resetImportForm() {
+  calibRunId++;
+  isCalibrating = false;
   editingCardId = null;
   pendingSheet = null;
   pendingBackBlob = undefined;
+  rawSheetFile = null;
+  rawHiResFile = null;
+  showingVerify = false;
   if (importPreviewUrl) {
     URL.revokeObjectURL(importPreviewUrl);
     importPreviewUrl = '';
   }
+  if (pendingVerifyUrl) {
+    URL.revokeObjectURL(pendingVerifyUrl);
+    pendingVerifyUrl = '';
+  }
   sheetFileInput.value = '';
+  hiResFileInput.value = '';
   backFileInput.value = '';
   sheetPreviewImg.hidden = true;
   sheetPreviewImg.src = '';
   sheetPreviewEmpty.style.display = 'flex';
-  autoSmoothCheck.checked = true;
+  calibrateCheck.checked = true;
+  calibrateCheck.disabled = false;
+  hiResRow.hidden = false;
+  clearHiResBtn.hidden = true;
+  hiResHint.textContent = '可选：叠加高清原图提升清晰度';
+  calibBox.hidden = true;
+  calibProgressWrap.hidden = false;
+  calibProgressBar.style.width = '0%';
+  calibProgressText.textContent = '准备处理...';
+  calibResultRow.hidden = true;
+  toggleVerifyBtn.hidden = false;
+  toggleVerifyBtn.classList.remove('active');
+  toggleVerifyBtn.textContent = '查看对齐校验';
+  submitImportBtn.disabled = false;
+  submitImportBtn.textContent = '保存到卡册';
   cardNameInput.value = '';
   cardSerialInput.value = '';
   cardGradeInput.value = 'GEM MT 10';
@@ -486,8 +530,9 @@ function openImportModal(existingCard = null) {
     cardSerialInput.value = existingCard.serial || '';
     cardGradeInput.value = existingCard.grade || 'GEM MT 10';
     cardAccentInput.value = existingCard.accent || '#ff7a2f';
-    autoSmoothCheck.checked = Boolean(existingCard.autoSmooth);
-    autoSmoothCheck.disabled = Boolean(existingCard.builtin);
+    calibrateCheck.checked = !existingCard.builtin;
+    calibrateCheck.disabled = Boolean(existingCard.builtin);
+    hiResRow.hidden = Boolean(existingCard.builtin);
 
     if (existingCard.thumbBlob) {
       importPreviewUrl = URL.createObjectURL(existingCard.thumbBlob);
@@ -505,7 +550,7 @@ function openImportModal(existingCard = null) {
       clearBackBtn.hidden = false;
     }
   } else {
-    autoSmoothCheck.disabled = false;
+    calibrateCheck.disabled = false;
     importModalTitle.textContent = '导入新 3D 闪卡';
   }
   importModal.classList.add('open');
@@ -521,12 +566,72 @@ function closeImportModal() {
 closeImportBtn.addEventListener('click', closeImportModal);
 cancelImportBtn.addEventListener('click', closeImportModal);
 
-sheetFileInput.addEventListener('change', async () => {
-  const file = sheetFileInput.files?.[0];
-  if (!file) return;
+async function runModalSheetPipeline() {
+  if (!rawSheetFile) return;
+  const runId = ++calibRunId;
+  isCalibrating = true;
+  showingVerify = false;
+  toggleVerifyBtn.classList.remove('active');
+  toggleVerifyBtn.textContent = '查看对齐校验';
+
+  submitImportBtn.disabled = true;
+  submitImportBtn.textContent = '校准处理中...';
+  calibBox.hidden = false;
+  calibProgressWrap.hidden = false;
+  calibResultRow.hidden = true;
+  calibProgressBar.style.width = '6%';
+  calibProgressText.textContent = '正在准备图像...';
+
+  if (pendingVerifyUrl) {
+    URL.revokeObjectURL(pendingVerifyUrl);
+    pendingVerifyUrl = '';
+  }
+
   try {
-    showToast('正在解析 2×2 G-Buffer...', 1800);
-    pendingSheet = await processUploadedSheet(file);
+    if (calibrateCheck.checked) {
+      const res = await calibrateGbufferInBrowser(rawSheetFile, {
+        hiResAlbedoFile: rawHiResFile,
+        targetWidth: 680,
+        onProgress: (pct, label) => {
+          if (runId !== calibRunId) return;
+          calibProgressBar.style.width = `${pct}%`;
+          calibProgressText.textContent = label;
+        },
+      });
+      if (runId !== calibRunId) return;
+
+      pendingSheet = {
+        sheetBlob: res.sheetBlob,
+        thumbBlob: res.thumbBlob,
+        accent: res.accent,
+        accent2: res.accent2,
+        calibrated: true,
+      };
+      pendingVerifyUrl = URL.createObjectURL(res.verifyBlob);
+
+      const { alignment, normalCalibration, quadrantSize, elapsedMs, usedHiResAlbedo } = res.report;
+      const shiftSum =
+        Math.abs(alignment.depth.dx) +
+        Math.abs(alignment.depth.dy) +
+        Math.abs(alignment.normal.dx) +
+        Math.abs(alignment.normal.dy);
+      const alignStr = shiftSum > 0 ? '已自动对齐' : '像素对齐';
+      const normStr = normalCalibration.flippedY ? '法线Y已自动反转' : '法线正常';
+      const hiStr = usedHiResAlbedo ? ' · 已回贴高清原画' : '';
+
+      calibReportText.textContent = `✓ 校准完成 (${(elapsedMs / 1000).toFixed(1)}s · ${quadrantSize.width}×${quadrantSize.height} · ${alignStr} · ${normStr}${hiStr})`;
+      toggleVerifyBtn.hidden = false;
+    } else {
+      calibProgressBar.style.width = '60%';
+      calibProgressText.textContent = '正在直接读取 2×2 成品图...';
+      const res = await processUploadedSheet(rawSheetFile);
+      if (runId !== calibRunId) return;
+
+      pendingSheet = { ...res, calibrated: false };
+      calibReportText.textContent = '✓ 已直接加载 2×2 成品图（跳过校准）';
+      toggleVerifyBtn.hidden = true;
+    }
+
     if (importPreviewUrl) URL.revokeObjectURL(importPreviewUrl);
     importPreviewUrl = URL.createObjectURL(pendingSheet.thumbBlob);
     sheetPreviewImg.src = importPreviewUrl;
@@ -534,11 +639,74 @@ sheetFileInput.addEventListener('change', async () => {
     sheetPreviewEmpty.style.display = 'none';
     cardAccentInput.value = pendingSheet.accent;
     if (!cardNameInput.value.trim()) {
-      cardNameInput.value = file.name.replace(/\.[^.]+$/, '').slice(0, 20) || '新闪卡';
+      cardNameInput.value = rawSheetFile.name.replace(/\.[^.]+$/, '').slice(0, 20) || '新闪卡';
     }
+
+    calibProgressWrap.hidden = true;
+    calibResultRow.hidden = false;
+    haptic(10);
   } catch (err) {
-    showToast(err?.message || '图片处理失败');
+    if (runId !== calibRunId) return;
+    calibBox.hidden = true;
+    showToast(err?.message || '图片校准失败');
+  } finally {
+    if (runId === calibRunId) {
+      isCalibrating = false;
+      submitImportBtn.disabled = false;
+      submitImportBtn.textContent = '保存到卡册';
+    }
   }
+}
+
+sheetFileInput.addEventListener('change', () => {
+  const file = sheetFileInput.files?.[0];
+  if (!file) return;
+  rawSheetFile = file;
+  runModalSheetPipeline();
+});
+
+hiResFileInput.addEventListener('change', () => {
+  const file = hiResFileInput.files?.[0];
+  if (!file) return;
+  rawHiResFile = file;
+  hiResHint.textContent = `已选原画：${file.name}`;
+  clearHiResBtn.hidden = false;
+  if (rawSheetFile && calibrateCheck.checked) runModalSheetPipeline();
+});
+
+clearHiResBtn.addEventListener('click', () => {
+  rawHiResFile = null;
+  hiResFileInput.value = '';
+  hiResHint.textContent = '可选：叠加高清原图提升清晰度';
+  clearHiResBtn.hidden = true;
+  if (rawSheetFile && calibrateCheck.checked) runModalSheetPipeline();
+});
+
+calibrateCheck.addEventListener('change', () => {
+  hiResRow.hidden = !calibrateCheck.checked;
+  if (rawSheetFile) runModalSheetPipeline();
+});
+
+toggleVerifyBtn.addEventListener('click', () => {
+  if (!pendingVerifyUrl || !importPreviewUrl) return;
+  showingVerify = !showingVerify;
+  sheetPreviewImg.src = showingVerify ? pendingVerifyUrl : importPreviewUrl;
+  toggleVerifyBtn.classList.toggle('active', showingVerify);
+  toggleVerifyBtn.textContent = showingVerify ? '看 Q1 原画' : '查看对齐校验';
+});
+
+downloadCalibBtn.addEventListener('click', () => {
+  if (!pendingSheet?.sheetBlob) return;
+  const safeName = (cardNameInput.value.trim() || 'gbuffer').replace(/[\\/:*?"<>|]/g, '_');
+  const url = URL.createObjectURL(pendingSheet.sheetBlob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `${safeName}-gbuffer-2x2.webp`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 4000);
+  showToast('已导出校准后的 2×2 G-Buffer 图');
 });
 
 backFileInput.addEventListener('change', async () => {
@@ -562,6 +730,10 @@ clearBackBtn.addEventListener('click', () => {
 
 importForm.addEventListener('submit', async (e) => {
   e.preventDefault();
+  if (isCalibrating) {
+    showToast('正在校准 G-Buffer，请稍候...');
+    return;
+  }
   const name = cardNameInput.value.trim();
   if (!name) {
     showToast('请填写卡牌名称');
@@ -582,7 +754,7 @@ importForm.addEventListener('submit', async (e) => {
       serial: cardSerialInput.value.trim() || deck[idx].serial,
       grade: cardGradeInput.value.trim() || 'GEM MT 10',
       accent: cardAccentInput.value || deck[idx].accent,
-      autoSmooth: deck[idx].builtin ? false : autoSmoothCheck.checked,
+      autoSmooth: false,
       updatedAt: Date.now(),
     };
     if (pendingSheet && !target.builtin) {
@@ -618,7 +790,7 @@ importForm.addEventListener('submit', async (e) => {
     sheetBlob: pendingSheet.sheetBlob,
     thumbBlob: pendingSheet.thumbBlob,
     backBlob: pendingBackBlob || null,
-    autoSmooth: autoSmoothCheck.checked,
+    autoSmooth: false,
     params: {
       ...DEFAULT_BUILTIN_CARD.params,
       rimColor: cardAccentInput.value || pendingSheet.accent,

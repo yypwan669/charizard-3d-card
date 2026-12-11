@@ -180,7 +180,7 @@ export async function saveCardOverrides(card) {
   }
 }
 
-function loadImageFromFile(file) {
+export function loadImageFromFile(file) {
   return new Promise((resolve, reject) => {
     const url = URL.createObjectURL(file);
     const img = new Image();
@@ -196,7 +196,7 @@ function loadImageFromFile(file) {
   });
 }
 
-function canvasToBlob(canvas, quality = 0.94) {
+export function canvasToBlob(canvas, quality = 0.94) {
   return new Promise((resolve) => {
     canvas.toBlob(
       (webpBlob) => {
@@ -221,7 +221,7 @@ function rgbToHex(r, g, b) {
   );
 }
 
-function extractPaletteFromQuadrant(ctx, w, h) {
+export function extractPaletteFromQuadrant(ctx, w, h) {
   const data = ctx.getImageData(0, 0, w, h).data;
   let sumR = 0;
   let sumG = 0;
