@@ -50,6 +50,8 @@ const cardCountBadge = document.getElementById('cardCountBadge');
 const gyroBtn = document.getElementById('gyroBtn');
 const slabBtn = document.getElementById('slabBtn');
 const recordBtn = document.getElementById('recordBtn');
+const fullscreenBtn = document.getElementById('fullscreenBtn');
+const exitFullscreenBtn = document.getElementById('exitFullscreenBtn');
 
 // Slab
 const slabCase = document.getElementById('slabCase');
@@ -652,6 +654,63 @@ recordBtn.addEventListener('click', () => {
   setDrawerOpen(false);
   setBinderOpen(false);
   recorder.start();
+});
+
+// Immersive Fullscreen Mode (CSS full-bleed + progressive native Fullscreen API)
+let enteredNativeFs = false;
+
+async function enterImmersive() {
+  setDrawerOpen(false);
+  setBinderOpen(false);
+  document.body.classList.add('immersive');
+  haptic(10);
+  showToast('已进入沉浸全屏（右上角退出）', 1800);
+
+  const root = document.documentElement;
+  const reqFs = root.requestFullscreen || root.webkitRequestFullscreen;
+  if (typeof reqFs === 'function') {
+    try {
+      await reqFs.call(root);
+      enteredNativeFs = Boolean(
+        document.fullscreenElement || document.webkitFullscreenElement
+      );
+    } catch {
+      enteredNativeFs = false;
+    }
+  }
+}
+
+async function exitImmersive() {
+  document.body.classList.remove('immersive');
+  enteredNativeFs = false;
+  haptic(8);
+  const fsEl = document.fullscreenElement || document.webkitFullscreenElement;
+  const exitFs = document.exitFullscreen || document.webkitExitFullscreen;
+  if (fsEl && typeof exitFs === 'function') {
+    try {
+      await exitFs.call(document);
+    } catch {
+      // Ignore exit errors
+    }
+  }
+}
+
+fullscreenBtn.addEventListener('click', enterImmersive);
+exitFullscreenBtn.addEventListener('click', exitImmersive);
+
+const handleNativeFsChange = () => {
+  const fsEl = document.fullscreenElement || document.webkitFullscreenElement;
+  if (!fsEl && enteredNativeFs) {
+    enteredNativeFs = false;
+    document.body.classList.remove('immersive');
+  }
+};
+document.addEventListener('fullscreenchange', handleNativeFsChange);
+document.addEventListener('webkitfullscreenchange', handleNativeFsChange);
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && document.body.classList.contains('immersive')) {
+    exitImmersive();
+  }
 });
 
 spotlightBtn.addEventListener('click', () => {
