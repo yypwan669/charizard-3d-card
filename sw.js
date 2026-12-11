@@ -1,4 +1,4 @@
-const CACHE_NAME = 'charizard-h5-v6';
+const CACHE_NAME = 'charizard-h5-v8';
 
 const PRECACHE_URLS = [
   './',
@@ -9,6 +9,8 @@ const PRECACHE_URLS = [
   './features.js',
   './gbuffer-processor.js',
   './gbuffer-worker.js',
+  './depth-worker.js',
+  './single-card-generator.js',
   './relight-card.js',
   './cards.json',
   './manifest.json',
@@ -74,6 +76,12 @@ self.addEventListener('fetch', (event) => {
         }
         return res;
       })
-      .catch(() => caches.match(req).then((cached) => cached || caches.match('./index.html')))
+      .catch(() =>
+        caches.match(req).then((cached) => {
+          if (cached) return cached;
+          if (req.mode === 'navigate') return caches.match('./index.html');
+          return Response.error();
+        })
+      )
   );
 });

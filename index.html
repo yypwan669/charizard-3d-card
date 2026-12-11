@@ -342,34 +342,52 @@
         </div>
 
         <form class="import-form" id="importForm">
+          <div class="import-mode-tabs" id="importModeTabs" role="tablist" aria-label="导入模式">
+            <button class="import-mode-tab active" type="button" role="tab" aria-selected="true" data-mode="single">普通图片生 3D</button>
+            <button class="import-mode-tab" type="button" role="tab" aria-selected="false" data-mode="sheet">2×2 G-Buffer</button>
+          </div>
+
           <div class="upload-row">
             <label class="sheet-drop" id="sheetDrop">
               <img id="sheetPreviewImg" alt="预览" hidden />
               <div class="sheet-empty" id="sheetPreviewEmpty">
                 <span class="plus-ico">＋</span>
-                <span>选择 2×2 G-Buffer 图</span>
+                <span id="sheetEmptyLabel">选择任意 2D 图片</span>
               </div>
               <input id="sheetFileInput" type="file" accept="image/*" hidden />
             </label>
 
             <div class="upload-meta">
-              <label class="check-row">
-                <input id="calibrateCheck" type="checkbox" checked />
-                <span>手机端完整精修校准</span>
-              </label>
-              <p class="upload-tip">
-                自动去黑边、Edge-NCC 对齐四象限、防撕裂平滑与法线极性校正。
-              </p>
-              <div class="hi-res-block" id="hiResRow">
-                <div class="back-upload-row">
-                  <label class="mini-file-btn">
-                    <span>＋ 高清 2D 原画回贴（可选）</span>
-                    <input id="hiResFileInput" type="file" accept="image/*" hidden />
-                  </label>
-                  <button class="mini-clear-btn" id="clearHiResBtn" type="button" hidden>清除</button>
+              <div id="singleOptions">
+                <div class="engine-tabs" id="singleEngineTabs" role="group" aria-label="生成引擎">
+                  <button class="engine-pill active" type="button" data-engine="ai">AI 深度（推荐）</button>
+                  <button class="engine-pill" type="button" data-engine="fast">极速本地</button>
                 </div>
-                <div class="back-hint" id="hiResHint">可选：叠加高清原图提升清晰度</div>
+                <p class="upload-tip" id="singleTip">
+                  浏览器本地运行 Depth Anything V2（首次下载约 27MB 并缓存），自动生成 3D 景深、法线与全息遮罩。
+                </p>
               </div>
+
+              <div id="sheetOptions" hidden>
+                <label class="check-row">
+                  <input id="calibrateCheck" type="checkbox" checked />
+                  <span>手机端完整精修校准</span>
+                </label>
+                <p class="upload-tip">
+                  自动去黑边、Edge-NCC 对齐四象限、防撕裂平滑与法线极性校正。
+                </p>
+                <div class="hi-res-block" id="hiResRow">
+                  <div class="back-upload-row">
+                    <label class="mini-file-btn">
+                      <span>＋ 高清 2D 原画回贴（可选）</span>
+                      <input id="hiResFileInput" type="file" accept="image/*" hidden />
+                    </label>
+                    <button class="mini-clear-btn" id="clearHiResBtn" type="button" hidden>清除</button>
+                  </div>
+                  <div class="back-hint" id="hiResHint">可选：叠加高清原图提升清晰度</div>
+                </div>
+              </div>
+
               <div class="back-upload-row">
                 <label class="mini-file-btn">
                   <span>自定义卡背图</span>
@@ -391,9 +409,13 @@
             <div class="calib-result-row" id="calibResultRow" hidden>
               <div class="calib-badge" id="calibReportText">✓ 校准完成</div>
               <div class="calib-mini-actions">
-                <button class="mini-file-btn" id="toggleVerifyBtn" type="button">查看对齐校验</button>
+                <button class="mini-file-btn" id="toggleVerifyBtn" type="button">查看深度校验</button>
                 <button class="mini-file-btn" id="downloadCalibBtn" type="button">导出 2×2 图</button>
               </div>
+            </div>
+            <div class="calib-error-row" id="calibErrorRow" hidden>
+              <div class="calib-err-text" id="calibErrorText"></div>
+              <button class="mini-file-btn active" id="fallbackFastBtn" type="button">改用极速本地模式</button>
             </div>
           </div>
 

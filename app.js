@@ -16,6 +16,7 @@ import {
   createShowcaseRecorder,
 } from './features.js';
 import { calibrateGbufferInBrowser } from './gbuffer-processor.js';
+import { generateCardFromSingleImage } from './single-card-generator.js';
 
 const BACK_STYLE_NAMES = {
   gemini: 'Gemini 星芒',
@@ -107,9 +108,16 @@ const importModalTitle = document.getElementById('importModalTitle');
 const closeImportBtn = document.getElementById('closeImportBtn');
 const cancelImportBtn = document.getElementById('cancelImportBtn');
 const importForm = document.getElementById('importForm');
+const importModeTabs = document.getElementById('importModeTabs');
+const sheetDrop = document.getElementById('sheetDrop');
 const sheetFileInput = document.getElementById('sheetFileInput');
 const sheetPreviewImg = document.getElementById('sheetPreviewImg');
 const sheetPreviewEmpty = document.getElementById('sheetPreviewEmpty');
+const sheetEmptyLabel = document.getElementById('sheetEmptyLabel');
+const singleOptions = document.getElementById('singleOptions');
+const singleEngineTabs = document.getElementById('singleEngineTabs');
+const singleTip = document.getElementById('singleTip');
+const sheetOptions = document.getElementById('sheetOptions');
 const calibrateCheck = document.getElementById('calibrateCheck');
 const hiResRow = document.getElementById('hiResRow');
 const hiResFileInput = document.getElementById('hiResFileInput');
@@ -121,6 +129,9 @@ const calibProgressBar = document.getElementById('calibProgressBar');
 const calibProgressText = document.getElementById('calibProgressText');
 const calibResultRow = document.getElementById('calibResultRow');
 const calibReportText = document.getElementById('calibReportText');
+const calibErrorRow = document.getElementById('calibErrorRow');
+const calibErrorText = document.getElementById('calibErrorText');
+const fallbackFastBtn = document.getElementById('fallbackFastBtn');
 const toggleVerifyBtn = document.getElementById('toggleVerifyBtn');
 const downloadCalibBtn = document.getElementById('downloadCalibBtn');
 const submitImportBtn = document.getElementById('submitImportBtn');
@@ -143,6 +154,8 @@ let activeBackUrl = '';
 let galleryThumbUrls = [];
 
 let editingCardId = null;
+let importMode = 'single';
+let singleEngine = 'ai';
 let pendingSheet = null;
 let pendingBackBlob = undefined;
 let importPreviewUrl = '';
@@ -558,6 +571,38 @@ homeBackupBtn.addEventListener('click', () => setBackupOpen(true));
 closeBackupBtn.addEventListener('click', () => setBackupOpen(false));
 
 // Import / Edit Modal
+function setImportMode(mode, { rerun = false } = {}) {
+  importMode = mode === 'sheet' ? 'sheet' : 'single';
+  importModeTabs.querySelectorAll('.import-mode-tab').forEach((btn) => {
+    const active = btn.dataset.mode === importMode;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-selected', String(active));
+  });
+  singleOptions.hidden = importMode !== 'single';
+  sheetOptions.hidden = importMode !== 'sheet';
+  sheetEmptyLabel.textContent = importMode === 'single' ? '选择任意 2D 图片' : '选择 2×2 G-Buffer 图';
+  if (!showingVerify) {
+    toggleVerifyBtn.textContent = importMode === 'single' ? '查看深度校验' : '查看对齐校验';
+  }
+  if (rerun && rawSheetFile && !sheetFileInput.disabled) {
+    runModalSheetPipeline();
+  }
+}
+
+function setSingleEngine(engine, { rerun = false } = {}) {
+  singleEngine = engine === 'fast' ? 'fast' : 'ai';
+  singleEngineTabs.querySelectorAll('.engine-pill').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.engine === singleEngine);
+  });
+  singleTip.textContent =
+    singleEngine === 'ai'
+      ? '浏览器本地运行 Depth Anything V2（首次下载约 27MB 并缓存），自动生成 3D 景深、法线与全息遮罩。'
+      : '无需下载模型，离线瞬时提取轮廓景深与法线，适合网络受限或快速预览。';
+  if (rerun && importMode === 'single' && rawSheetFile && !sheetFileInput.disabled) {
+    runModalSheetPipeline();
+  }
+}
+
 function resetImportForm() {
   calibRunId++;
   isCalibrating = false;
@@ -575,6 +620,8 @@ function resetImportForm() {
     URL.revokeObjectURL(pendingVerifyUrl);
     pendingVerifyUrl = '';
   }
+  sheetDrop.classList.remove('dragover');
+  sheetFileInput.disabled = false;
   sheetFileInput.value = '';
   hiResFileInput.value = '';
   backFileInput.value = '';
@@ -591,9 +638,13 @@ function resetImportForm() {
   calibProgressBar.style.width = '0%';
   calibProgressText.textContent = '准备处理...';
   calibResultRow.hidden = true;
+  calibErrorRow.hidden = true;
+  calibErrorText.textContent = '';
   toggleVerifyBtn.hidden = false;
   toggleVerifyBtn.classList.remove('active');
-  toggleVerifyBtn.textContent = '查看对齐校验';
+  importModeTabs.hidden = false;
+  setImportMode('single');
+  setSingleEngine('ai');
   submitImportBtn.disabled = false;
   submitImportBtn.textContent = '保存到卡册';
   cardNameInput.value = '';
@@ -617,6 +668,17 @@ function openImportModal(existingCard = null) {
     calibrateCheck.disabled = Boolean(existingCard.builtin);
     hiResRow.hidden = Boolean(existingCard.builtin);
 
+    if (existingCard.builtin) {
+      importModeTabs.hidden = true;
+      singleOptions.hidden = true;
+      sheetOptions.hidden = true;
+      sheetFileInput.disabled = true;
+    } else {
+      importModeTabs.hidden = false;
+      sheetFileInput.disabled = false;
+      setImportMode('single');
+    }
+
     if (existingCard.thumbBlob) {
       importPreviewUrl = URL.createObjectURL(existingCard.thumbBlob);
       sheetPreviewImg.src = importPreviewUrl;
@@ -634,6 +696,9 @@ function openImportModal(existingCard = null) {
     }
   } else {
     calibrateCheck.disabled = false;
+    importModeTabs.hidden = false;
+    sheetFileInput.disabled = false;
+    setImportMode('single');
     importModalTitle.textContent = '导入新 3D 闪卡';
   }
   importModal.classList.add('open');
@@ -649,19 +714,64 @@ function closeImportModal() {
 closeImportBtn.addEventListener('click', closeImportModal);
 cancelImportBtn.addEventListener('click', closeImportModal);
 
+importModeTabs.addEventListener('click', (e) => {
+  const btn = e.target.closest('.import-mode-tab');
+  if (!btn) return;
+  const nextMode = btn.dataset.mode;
+  if (nextMode === importMode) return;
+  haptic(6);
+  setImportMode(nextMode, { rerun: true });
+});
+
+singleEngineTabs.addEventListener('click', (e) => {
+  const btn = e.target.closest('.engine-pill');
+  if (!btn) return;
+  const nextEngine = btn.dataset.engine;
+  if (nextEngine === singleEngine) return;
+  haptic(6);
+  setSingleEngine(nextEngine, { rerun: true });
+});
+
+fallbackFastBtn.addEventListener('click', () => {
+  haptic(8);
+  setSingleEngine('fast', { rerun: true });
+});
+
+sheetDrop.addEventListener('dragover', (e) => {
+  if (sheetFileInput.disabled) return;
+  e.preventDefault();
+  sheetDrop.classList.add('dragover');
+});
+
+sheetDrop.addEventListener('dragleave', () => {
+  sheetDrop.classList.remove('dragover');
+});
+
+sheetDrop.addEventListener('drop', (e) => {
+  e.preventDefault();
+  sheetDrop.classList.remove('dragover');
+  if (sheetFileInput.disabled) return;
+  const file = e.dataTransfer?.files?.[0];
+  if (!file || !file.type.startsWith('image/')) return;
+  rawSheetFile = file;
+  runModalSheetPipeline();
+});
+
 async function runModalSheetPipeline() {
   if (!rawSheetFile) return;
   const runId = ++calibRunId;
   isCalibrating = true;
   showingVerify = false;
   toggleVerifyBtn.classList.remove('active');
-  toggleVerifyBtn.textContent = '查看对齐校验';
+  toggleVerifyBtn.textContent = importMode === 'single' ? '查看深度校验' : '查看对齐校验';
 
   submitImportBtn.disabled = true;
-  submitImportBtn.textContent = '校准处理中...';
+  submitImportBtn.textContent = importMode === 'single' ? '生成 3D 闪卡中...' : '校准处理中...';
   calibBox.hidden = false;
   calibProgressWrap.hidden = false;
   calibResultRow.hidden = true;
+  calibErrorRow.hidden = true;
+  calibErrorText.textContent = '';
   calibProgressBar.style.width = '6%';
   calibProgressText.textContent = '正在准备图像...';
 
@@ -671,7 +781,34 @@ async function runModalSheetPipeline() {
   }
 
   try {
-    if (calibrateCheck.checked) {
+    if (importMode === 'single') {
+      const res = await generateCardFromSingleImage(rawSheetFile, {
+        engine: singleEngine,
+        targetWidth: 680,
+        onProgress: (pct, label) => {
+          if (runId !== calibRunId) return;
+          calibProgressBar.style.width = `${pct}%`;
+          calibProgressText.textContent = label;
+        },
+      });
+      if (runId !== calibRunId) return;
+
+      pendingSheet = {
+        sheetBlob: res.sheetBlob,
+        thumbBlob: res.thumbBlob,
+        accent: res.accent,
+        accent2: res.accent2,
+        calibrated: true,
+      };
+      pendingVerifyUrl = URL.createObjectURL(res.verifyBlob);
+
+      const { quadrantSize, elapsedMs, engine } = res.report;
+      calibReportText.textContent =
+        engine === 'ai'
+          ? `✓ AI 深度生成完成 (${(elapsedMs / 1000).toFixed(1)}s · ${quadrantSize.width}×${quadrantSize.height} · Depth Anything V2)`
+          : `✓ 极速本地合成完成 (${(elapsedMs / 1000).toFixed(1)}s · ${quadrantSize.width}×${quadrantSize.height})`;
+      toggleVerifyBtn.hidden = false;
+    } else if (calibrateCheck.checked) {
       const res = await calibrateGbufferInBrowser(rawSheetFile, {
         hiResAlbedoFile: rawHiResFile,
         targetWidth: 680,
@@ -730,8 +867,16 @@ async function runModalSheetPipeline() {
     haptic(10);
   } catch (err) {
     if (runId !== calibRunId) return;
-    calibBox.hidden = true;
-    showToast(err?.message || '图片校准失败');
+    if (importMode === 'single' && singleEngine === 'ai') {
+      calibBox.hidden = false;
+      calibProgressWrap.hidden = true;
+      calibResultRow.hidden = true;
+      calibErrorRow.hidden = false;
+      calibErrorText.textContent = `AI 深度模型下载或推理失败：${err?.message || '网络不可达'}。可点击下方改用极速本地模式立即生成。`;
+    } else {
+      calibBox.hidden = true;
+      showToast(err?.message || '图片处理失败');
+    }
   } finally {
     if (runId === calibRunId) {
       isCalibrating = false;
@@ -754,7 +899,7 @@ hiResFileInput.addEventListener('change', () => {
   rawHiResFile = file;
   hiResHint.textContent = `已选原画：${file.name}`;
   clearHiResBtn.hidden = false;
-  if (rawSheetFile && calibrateCheck.checked) runModalSheetPipeline();
+  if (importMode === 'sheet' && rawSheetFile && calibrateCheck.checked) runModalSheetPipeline();
 });
 
 clearHiResBtn.addEventListener('click', () => {
@@ -762,12 +907,12 @@ clearHiResBtn.addEventListener('click', () => {
   hiResFileInput.value = '';
   hiResHint.textContent = '可选：叠加高清原图提升清晰度';
   clearHiResBtn.hidden = true;
-  if (rawSheetFile && calibrateCheck.checked) runModalSheetPipeline();
+  if (importMode === 'sheet' && rawSheetFile && calibrateCheck.checked) runModalSheetPipeline();
 });
 
 calibrateCheck.addEventListener('change', () => {
   hiResRow.hidden = !calibrateCheck.checked;
-  if (rawSheetFile) runModalSheetPipeline();
+  if (importMode === 'sheet' && rawSheetFile) runModalSheetPipeline();
 });
 
 toggleVerifyBtn.addEventListener('click', () => {
@@ -775,7 +920,8 @@ toggleVerifyBtn.addEventListener('click', () => {
   showingVerify = !showingVerify;
   sheetPreviewImg.src = showingVerify ? pendingVerifyUrl : importPreviewUrl;
   toggleVerifyBtn.classList.toggle('active', showingVerify);
-  toggleVerifyBtn.textContent = showingVerify ? '看 Q1 原画' : '查看对齐校验';
+  const verifyLabel = importMode === 'single' ? '查看深度校验' : '查看对齐校验';
+  toggleVerifyBtn.textContent = showingVerify ? '看 Q1 原画' : verifyLabel;
 });
 
 downloadCalibBtn.addEventListener('click', () => {
@@ -814,7 +960,7 @@ clearBackBtn.addEventListener('click', () => {
 importForm.addEventListener('submit', async (e) => {
   e.preventDefault();
   if (isCalibrating) {
-    showToast('正在校准 G-Buffer，请稍候...');
+    showToast(importMode === 'single' ? '正在生成 3D 闪卡，请稍候...' : '正在校准 G-Buffer，请稍候...');
     return;
   }
   const name = cardNameInput.value.trim();
@@ -824,7 +970,7 @@ importForm.addEventListener('submit', async (e) => {
   }
 
   if (!editingCardId && !pendingSheet) {
-    showToast('请先选择一张 2×2 G-Buffer 图');
+    showToast(importMode === 'single' ? '请先选择一张 2D 图片' : '请先选择一张 2×2 G-Buffer 图');
     return;
   }
 

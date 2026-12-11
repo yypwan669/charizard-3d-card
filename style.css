@@ -1406,6 +1406,34 @@ body.immersive .toast.show,
   gap: 14px;
 }
 
+.import-mode-tabs {
+  background: var(--bg-track);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  border-radius: 14px;
+  padding: 4px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+}
+
+.import-mode-tab {
+  height: 36px;
+  border-radius: 10px;
+  border: none;
+  background: transparent;
+  color: var(--text-dim);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.16s ease, color 0.16s ease;
+}
+
+.import-mode-tab.active {
+  background: var(--amber);
+  color: #141210;
+  font-weight: 700;
+}
+
 .upload-row {
   display: grid;
   grid-template-columns: 104px 1fr;
@@ -1425,6 +1453,12 @@ body.immersive .toast.show,
   align-items: center;
   justify-content: center;
   cursor: pointer;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.sheet-drop.dragover {
+  border-color: var(--amber);
+  box-shadow: 0 0 0 3px var(--amber-soft);
 }
 
 .sheet-drop img {
@@ -1458,6 +1492,39 @@ body.immersive .toast.show,
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+
+#singleOptions,
+#sheetOptions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.engine-tabs {
+  display: grid;
+  grid-template-columns: 1.2fr 1fr;
+  gap: 6px;
+}
+
+.engine-pill {
+  height: 30px;
+  padding: 0 8px;
+  border-radius: 9px;
+  border: 1px solid var(--border-mid);
+  background: var(--bg-surface);
+  color: var(--text-dim);
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease;
+}
+
+.engine-pill.active {
+  background: var(--amber-soft);
+  border-color: var(--amber-border);
+  color: var(--amber);
 }
 
 .check-row {
@@ -1510,10 +1577,14 @@ body.immersive .toast.show,
   gap: 5px;
 }
 
+.import-mode-tabs[hidden],
+#singleOptions[hidden],
+#sheetOptions[hidden],
 .hi-res-block[hidden],
 .calib-box[hidden],
 .calib-progress-wrap[hidden],
 .calib-result-row[hidden],
+.calib-error-row[hidden],
 .mini-file-btn[hidden],
 .mini-clear-btn[hidden] {
   display: none;
@@ -1573,6 +1644,19 @@ body.immersive .toast.show,
   display: flex;
   gap: 8px;
   flex-wrap: wrap;
+}
+
+.calib-error-row {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.calib-err-text {
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: #fca5a5;
 }
 
 .mini-file-btn.active {
