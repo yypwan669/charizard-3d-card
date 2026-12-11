@@ -1,3 +1,21 @@
+import {
+  DEFAULT_BUILTIN_CARD,
+  loadAllCards,
+  saveUserCard,
+  deleteUserCard,
+  saveCardOverrides,
+  processUploadedSheet,
+  processUploadedBack,
+  exportBinderJson,
+  importBinderJson,
+} from './storage.js';
+import {
+  haptic,
+  createSpotlightController,
+  createPackOpener,
+  createShowcaseRecorder,
+} from './features.js';
+
 const BACK_STYLE_NAMES = {
   gemini: 'Gemini 星芒',
   astrolabe: '鎏金星盘',
@@ -12,26 +30,93 @@ const FOIL_MODE_NAMES = {
   pbr: '纯物理棚拍',
 };
 
+const LS_ACTIVE_CARD = 'charizard-h5-active-card';
+const LS_SLAB_ENABLED = 'charizard-h5-slab-enabled';
+
 await customElements.whenDefined('relight-card');
+
+if ('serviceWorker' in navigator && window.isSecureContext) {
+  navigator.serviceWorker.register('./sw.js').catch(() => {});
+}
 
 const card = document.getElementById('card');
 const toastEl = document.getElementById('toast');
-const resetBtn = document.getElementById('resetBtn');
+const gestureHint = document.getElementById('gestureHint');
+
+// Top bar
+const binderBtn = document.getElementById('binderBtn');
+const currentCardNameEl = document.getElementById('currentCardName');
+const cardCountBadge = document.getElementById('cardCountBadge');
 const gyroBtn = document.getElementById('gyroBtn');
+const slabBtn = document.getElementById('slabBtn');
+const recordBtn = document.getElementById('recordBtn');
+
+// Slab
+const slabCase = document.getElementById('slabCase');
+const slabNameEl = document.getElementById('slabName');
+const slabSerialEl = document.getElementById('slabSerial');
+const slabGradeEl = document.getElementById('slabGrade');
+
+// Bottom dock
+const foilRow = document.getElementById('foilRow');
+const spotlightBtn = document.getElementById('spotlightBtn');
 const flipBtn = document.getElementById('flipBtn');
 const backBtn = document.getElementById('backBtn');
-const awakenBtn = document.getElementById('awakenBtn');
+const packBtn = document.getElementById('packBtn');
 const drawerBtn = document.getElementById('drawerBtn');
+
+// Parameter drawer
 const drawer = document.getElementById('drawer');
 const drawerScrim = document.getElementById('drawerScrim');
 const closeDrawerBtn = document.getElementById('closeDrawerBtn');
-
-const foilRow = document.getElementById('foilRow');
 const viewChips = document.getElementById('viewChips');
 const motionChips = document.getElementById('motionChips');
+const colorLightInput = document.getElementById('colorLight');
+const colorRimInput = document.getElementById('colorRim');
+const awakenBtn = document.getElementById('awakenBtn');
+const resetBtn = document.getElementById('resetBtn');
+const savePresetBtn = document.getElementById('savePresetBtn');
+
+// Binder drawer
+const binderDrawer = document.getElementById('binderDrawer');
+const binderScrim = document.getElementById('binderScrim');
+const closeBinderBtn = document.getElementById('closeBinderBtn');
+const binderGrid = document.getElementById('binderGrid');
+const openImportBtn = document.getElementById('openImportBtn');
+const exportBinderBtn = document.getElementById('exportBinderBtn');
+const importBinderInput = document.getElementById('importBinderInput');
+
+// Import / Edit modal
+const importModal = document.getElementById('importModal');
+const importModalTitle = document.getElementById('importModalTitle');
+const closeImportBtn = document.getElementById('closeImportBtn');
+const cancelImportBtn = document.getElementById('cancelImportBtn');
+const importForm = document.getElementById('importForm');
+const sheetFileInput = document.getElementById('sheetFileInput');
+const sheetPreviewImg = document.getElementById('sheetPreviewImg');
+const sheetPreviewEmpty = document.getElementById('sheetPreviewEmpty');
+const autoSmoothCheck = document.getElementById('autoSmoothCheck');
+const backFileInput = document.getElementById('backFileInput');
+const backFileHint = document.getElementById('backFileHint');
+const clearBackBtn = document.getElementById('clearBackBtn');
+const cardNameInput = document.getElementById('cardNameInput');
+const cardSerialInput = document.getElementById('cardSerialInput');
+const cardGradeInput = document.getElementById('cardGradeInput');
+const cardAccentInput = document.getElementById('cardAccentInput');
+
+let deck = [];
+let activeCard = null;
+let activeSheetUrl = '';
+let activeBackUrl = '';
+let binderThumbUrls = [];
+
+let editingCardId = null;
+let pendingSheet = null;
+let pendingBackBlob = undefined;
+let importPreviewUrl = '';
 
 let toastTimer = 0;
-function showToast(msg, duration = 2400) {
+function showToast(msg, duration = 2300) {
   toastEl.textContent = msg;
   toastEl.classList.add('show');
   clearTimeout(toastTimer);
@@ -40,19 +125,482 @@ function showToast(msg, duration = 2400) {
   }, duration);
 }
 
-// Foil mode pills
-foilRow.addEventListener('click', (e) => {
-  const btn = e.target.closest('.foil-pill');
-  if (!btn) return;
-  const mode = btn.dataset.foil;
-  card.setParams({ foilMode: mode });
-  foilRow.querySelectorAll('.foil-pill').forEach((el) => {
-    el.classList.toggle('active', el === btn);
-  });
-  showToast(`已切换：${FOIL_MODE_NAMES[mode] || mode}`, 1600);
+// Controllers
+const spotlightCtrl = createSpotlightController({
+  card,
+  overlay: document.getElementById('spotlightOverlay'),
+  reticle: document.getElementById('spotlightReticle'),
+  onToggle: (on) => {
+    spotlightBtn.classList.toggle('active', on);
+    gestureHint.textContent = on
+      ? '指尖滑过卡面移动聚光灯 · 再次点「打光」退出'
+      : '单指拖动 360° 旋转 · 双击复原';
+    if (on) showToast('指尖打光模式：滑动手指照射卡面');
+  },
 });
 
-// Gyro toggle with HTTPS & iOS permission handling
+const packOpener = createPackOpener({
+  overlay: document.getElementById('packOverlay'),
+  tearTrack: document.getElementById('tearTrack'),
+  tearHandle: document.getElementById('tearHandle'),
+  tearFill: document.getElementById('tearFill'),
+  packTop: document.getElementById('packTop'),
+  flashEl: document.getElementById('packFlash'),
+  quickOpenBtn: document.getElementById('quickOpenBtn'),
+  closeBtn: document.getElementById('closePackBtn'),
+  packCountEl: document.getElementById('packCountEl'),
+  onDraw: async (drawn) => {
+    await selectCard(drawn, { playAwaken: true });
+    showToast(`抽中：${drawn.name}`, 2400);
+  },
+});
+
+const recorder = createShowcaseRecorder({
+  card,
+  recordBtn,
+  recPill: document.getElementById('recPill'),
+  recText: document.getElementById('recText'),
+  shareModal: document.getElementById('shareModal'),
+  sharePreview: document.getElementById('sharePreview'),
+  shareBtn: document.getElementById('shareBtn'),
+  downloadBtn: document.getElementById('downloadBtn'),
+  closeShareBtn: document.getElementById('closeShareBtn'),
+  showToast,
+});
+
+// UI sync helpers
+function setActiveMotionChip(spinMode) {
+  motionChips.querySelectorAll('.chip-btn').forEach((el) => {
+    el.classList.toggle('active', el.dataset.spin === spinMode);
+  });
+}
+
+function setActiveFoilPill(foilMode) {
+  foilRow.querySelectorAll('.foil-pill').forEach((el) => {
+    el.classList.toggle('active', el.dataset.foil === foilMode);
+  });
+}
+
+function setActiveViewChip(debugMode) {
+  viewChips.querySelectorAll('.chip-btn').forEach((el) => {
+    el.classList.toggle('active', el.dataset.debug === debugMode);
+  });
+}
+
+function syncControlsFromCard(cardObj) {
+  const p = cardObj.params;
+  document.getElementById('rangeDepth').value = p.depth;
+  document.getElementById('valDepth').textContent = Number(p.depth).toFixed(3);
+  document.getElementById('rangeLight').value = p.lightPower;
+  document.getElementById('valLight').textContent = Number(p.lightPower).toFixed(2);
+  document.getElementById('rangeMetallic').value = p.metallic;
+  document.getElementById('valMetallic').textContent = Number(p.metallic).toFixed(2);
+  document.getElementById('rangeFoil').value = p.foil;
+  document.getElementById('valFoil').textContent = Number(p.foil).toFixed(2);
+
+  colorLightInput.value = p.lightColor || '#fff0d4';
+  colorRimInput.value = p.rimColor || '#ff8a3d';
+
+  setActiveFoilPill(p.foilMode || 'prism');
+  setActiveMotionChip(p.spinMode || 'float');
+  setActiveViewChip('final');
+}
+
+async function selectCard(cardObj, { playAwaken = false } = {}) {
+  if (!cardObj) return;
+  if (spotlightCtrl.isActive()) spotlightCtrl.disable();
+
+  activeCard = cardObj;
+  localStorage.setItem(LS_ACTIVE_CARD, cardObj.id);
+
+  // Ambient colors & header/slab metadata
+  document.documentElement.style.setProperty('--accent-1', cardObj.accent || '#ff7a2f');
+  document.documentElement.style.setProperty('--accent-2', cardObj.accent2 || '#3ea8ff');
+  currentCardNameEl.textContent = cardObj.name;
+  cardCountBadge.textContent = String(deck.length);
+  slabNameEl.textContent = cardObj.name;
+  slabSerialEl.textContent = cardObj.serial || cardObj.subtitle || 'COLLECTOR · 3D HOLO';
+  slabGradeEl.textContent = cardObj.grade || 'GEM MT 10';
+
+  syncControlsFromCard(cardObj);
+
+  // Custom back or built-in back
+  if (activeBackUrl) {
+    URL.revokeObjectURL(activeBackUrl);
+    activeBackUrl = '';
+  }
+  if (cardObj.backBlob) {
+    activeBackUrl = URL.createObjectURL(cardObj.backBlob);
+    card.setAttribute('back-src', activeBackUrl);
+  } else {
+    card.removeAttribute('back-src');
+    card.setBackStyle(cardObj.params.backStyle || 'astrolabe');
+  }
+
+  // Load 2x2 sheet
+  if (activeSheetUrl) {
+    URL.revokeObjectURL(activeSheetUrl);
+    activeSheetUrl = '';
+  }
+  let sheetUrl = cardObj.src;
+  if (cardObj.sheetBlob) {
+    activeSheetUrl = URL.createObjectURL(cardObj.sheetBlob);
+    sheetUrl = activeSheetUrl;
+  }
+
+  const autoSmooth = Boolean(cardObj.autoSmooth);
+  if (autoSmooth) card.setAttribute('auto-smooth', '');
+  else card.removeAttribute('auto-smooth');
+
+  try {
+    await card.loadSheet(sheetUrl, { autoSmooth });
+  } catch {
+    showToast('卡牌贴图加载失败');
+  }
+
+  card.setParams({ ...cardObj.params, debugMode: 'final' });
+  spotlightCtrl.syncPriorSpin(cardObj.params.spinMode || 'float');
+
+  if (playAwaken) {
+    card.playAwakenReveal({ holdFlatMs: 650, sweepMs: 1100, showcaseTilt: true });
+    setActiveMotionChip('none');
+  }
+
+  renderBinderGrid();
+}
+
+function renderBinderGrid() {
+  binderThumbUrls.forEach((u) => URL.revokeObjectURL(u));
+  binderThumbUrls = [];
+  binderGrid.innerHTML = '';
+
+  cardCountBadge.textContent = String(deck.length);
+
+  for (const item of deck) {
+    const tile = document.createElement('div');
+    tile.className = `binder-tile${activeCard && item.id === activeCard.id ? ' active' : ''}`;
+
+    const thumb = document.createElement('div');
+    const useCrop = !item.thumbBlob;
+    thumb.className = `tile-thumb${useCrop ? ' q1-crop' : ''}`;
+
+    const img = document.createElement('img');
+    img.alt = item.name;
+    if (item.thumbBlob) {
+      const url = URL.createObjectURL(item.thumbBlob);
+      binderThumbUrls.push(url);
+      img.src = url;
+    } else {
+      img.src = item.src;
+    }
+    thumb.appendChild(img);
+
+    const tag = document.createElement('span');
+    tag.className = 'tile-tag';
+    tag.textContent = item.builtin ? '内置' : '自定义';
+    thumb.appendChild(tag);
+
+    thumb.addEventListener('click', async () => {
+      setBinderOpen(false);
+      await selectCard(item);
+      haptic(10);
+    });
+
+    const info = document.createElement('div');
+    info.className = 'tile-info';
+
+    const title = document.createElement('div');
+    title.className = 'tile-title';
+    title.textContent = item.name;
+
+    const actions = document.createElement('div');
+    actions.className = 'tile-actions';
+
+    const editBtn = document.createElement('button');
+    editBtn.className = 'tile-btn';
+    editBtn.type = 'button';
+    editBtn.textContent = '编辑';
+    editBtn.addEventListener('click', () => openImportModal(item));
+    actions.appendChild(editBtn);
+
+    if (!item.builtin) {
+      const delBtn = document.createElement('button');
+      delBtn.className = 'tile-btn danger';
+      delBtn.type = 'button';
+      delBtn.textContent = '删除';
+      delBtn.addEventListener('click', async () => {
+        if (!confirm(`确定从卡册移除「${item.name}」吗？`)) return;
+        await deleteUserCard(item.id);
+        deck = deck.filter((c) => c.id !== item.id);
+        if (activeCard && activeCard.id === item.id) {
+          await selectCard(deck[0]);
+        } else {
+          renderBinderGrid();
+        }
+        showToast('已从本地卡册移除');
+      });
+      actions.appendChild(delBtn);
+    }
+
+    info.appendChild(title);
+    info.appendChild(actions);
+    tile.appendChild(thumb);
+    tile.appendChild(info);
+    binderGrid.appendChild(tile);
+  }
+}
+
+// Drawer helpers
+function setDrawerOpen(open) {
+  if (open) setBinderOpen(false);
+  drawer.classList.toggle('open', open);
+  drawerScrim.classList.toggle('open', open);
+  drawer.setAttribute('aria-hidden', String(!open));
+  drawerScrim.setAttribute('aria-hidden', String(!open));
+  drawerBtn.classList.toggle('active', open);
+}
+
+function setBinderOpen(open) {
+  if (open) setDrawerOpen(false);
+  binderDrawer.classList.toggle('open', open);
+  binderScrim.classList.toggle('open', open);
+  binderDrawer.setAttribute('aria-hidden', String(!open));
+  binderScrim.setAttribute('aria-hidden', String(!open));
+}
+
+drawerBtn.addEventListener('click', () => setDrawerOpen(!drawer.classList.contains('open')));
+closeDrawerBtn.addEventListener('click', () => setDrawerOpen(false));
+drawerScrim.addEventListener('click', () => setDrawerOpen(false));
+
+binderBtn.addEventListener('click', () => setBinderOpen(!binderDrawer.classList.contains('open')));
+closeBinderBtn.addEventListener('click', () => setBinderOpen(false));
+binderScrim.addEventListener('click', () => setBinderOpen(false));
+
+// Import / Edit Modal
+function resetImportForm() {
+  editingCardId = null;
+  pendingSheet = null;
+  pendingBackBlob = undefined;
+  if (importPreviewUrl) {
+    URL.revokeObjectURL(importPreviewUrl);
+    importPreviewUrl = '';
+  }
+  sheetFileInput.value = '';
+  backFileInput.value = '';
+  sheetPreviewImg.hidden = true;
+  sheetPreviewImg.src = '';
+  sheetPreviewEmpty.style.display = 'flex';
+  autoSmoothCheck.checked = true;
+  cardNameInput.value = '';
+  cardSerialInput.value = '';
+  cardGradeInput.value = 'GEM MT 10';
+  cardAccentInput.value = '#ff7a2f';
+  backFileHint.textContent = '未选择自定义卡背（使用内置款）';
+  clearBackBtn.hidden = true;
+}
+
+function openImportModal(existingCard = null) {
+  resetImportForm();
+  if (existingCard) {
+    editingCardId = existingCard.id;
+    importModalTitle.textContent = `编辑：${existingCard.name}`;
+    cardNameInput.value = existingCard.name || '';
+    cardSerialInput.value = existingCard.serial || '';
+    cardGradeInput.value = existingCard.grade || 'GEM MT 10';
+    cardAccentInput.value = existingCard.accent || '#ff7a2f';
+    autoSmoothCheck.checked = Boolean(existingCard.autoSmooth);
+    autoSmoothCheck.disabled = Boolean(existingCard.builtin);
+
+    if (existingCard.thumbBlob) {
+      importPreviewUrl = URL.createObjectURL(existingCard.thumbBlob);
+      sheetPreviewImg.src = importPreviewUrl;
+      sheetPreviewImg.hidden = false;
+      sheetPreviewEmpty.style.display = 'none';
+    } else if (existingCard.src) {
+      sheetPreviewImg.src = existingCard.src;
+      sheetPreviewImg.hidden = false;
+      sheetPreviewEmpty.style.display = 'none';
+    }
+
+    if (existingCard.backBlob) {
+      backFileHint.textContent = '已设置自定义卡背图';
+      clearBackBtn.hidden = false;
+    }
+  } else {
+    autoSmoothCheck.disabled = false;
+    importModalTitle.textContent = '导入新 3D 闪卡';
+  }
+  importModal.classList.add('open');
+  importModal.setAttribute('aria-hidden', 'false');
+}
+
+function closeImportModal() {
+  importModal.classList.remove('open');
+  importModal.setAttribute('aria-hidden', 'true');
+  resetImportForm();
+}
+
+openImportBtn.addEventListener('click', () => openImportModal(null));
+closeImportBtn.addEventListener('click', closeImportModal);
+cancelImportBtn.addEventListener('click', closeImportModal);
+
+sheetFileInput.addEventListener('change', async () => {
+  const file = sheetFileInput.files?.[0];
+  if (!file) return;
+  try {
+    showToast('正在解析 2×2 G-Buffer...', 1800);
+    pendingSheet = await processUploadedSheet(file);
+    if (importPreviewUrl) URL.revokeObjectURL(importPreviewUrl);
+    importPreviewUrl = URL.createObjectURL(pendingSheet.thumbBlob);
+    sheetPreviewImg.src = importPreviewUrl;
+    sheetPreviewImg.hidden = false;
+    sheetPreviewEmpty.style.display = 'none';
+    cardAccentInput.value = pendingSheet.accent;
+    if (!cardNameInput.value.trim()) {
+      cardNameInput.value = file.name.replace(/\.[^.]+$/, '').slice(0, 20) || '新闪卡';
+    }
+  } catch (err) {
+    showToast(err?.message || '图片处理失败');
+  }
+});
+
+backFileInput.addEventListener('change', async () => {
+  const file = backFileInput.files?.[0];
+  if (!file) return;
+  try {
+    pendingBackBlob = await processUploadedBack(file);
+    backFileHint.textContent = `已选卡背：${file.name}`;
+    clearBackBtn.hidden = false;
+  } catch {
+    showToast('卡背图片读取失败');
+  }
+});
+
+clearBackBtn.addEventListener('click', () => {
+  pendingBackBlob = null;
+  backFileInput.value = '';
+  backFileHint.textContent = '已清除自定义卡背（使用内置款）';
+  clearBackBtn.hidden = true;
+});
+
+importForm.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const name = cardNameInput.value.trim();
+  if (!name) {
+    showToast('请填写卡牌名称');
+    return;
+  }
+
+  if (!editingCardId && !pendingSheet) {
+    showToast('请先选择一张 2×2 G-Buffer 图');
+    return;
+  }
+
+  if (editingCardId) {
+    const idx = deck.findIndex((c) => c.id === editingCardId);
+    if (idx === -1) return;
+    const target = {
+      ...deck[idx],
+      name,
+      serial: cardSerialInput.value.trim() || deck[idx].serial,
+      grade: cardGradeInput.value.trim() || 'GEM MT 10',
+      accent: cardAccentInput.value || deck[idx].accent,
+      autoSmooth: deck[idx].builtin ? false : autoSmoothCheck.checked,
+      updatedAt: Date.now(),
+    };
+    if (pendingSheet && !target.builtin) {
+      target.sheetBlob = pendingSheet.sheetBlob;
+      target.thumbBlob = pendingSheet.thumbBlob;
+      target.accent2 = pendingSheet.accent2;
+    }
+    if (pendingBackBlob !== undefined) {
+      target.backBlob = pendingBackBlob;
+    }
+    await saveCardOverrides(target);
+    deck[idx] = target;
+    closeImportModal();
+    setBinderOpen(false);
+    await selectCard(target);
+    showToast('卡牌信息已更新');
+    return;
+  }
+
+  const newCard = {
+    id: `card-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    builtin: false,
+    name,
+    subtitle: 'CUSTOM · 3D HOLO',
+    serial: cardSerialInput.value.trim() || '#CUSTOM',
+    grade: cardGradeInput.value.trim() || 'GEM MT 10',
+    accent: cardAccentInput.value || pendingSheet.accent,
+    accent2: pendingSheet.accent2,
+    sheetBlob: pendingSheet.sheetBlob,
+    thumbBlob: pendingSheet.thumbBlob,
+    backBlob: pendingBackBlob || null,
+    autoSmooth: autoSmoothCheck.checked,
+    params: {
+      ...DEFAULT_BUILTIN_CARD.params,
+      rimColor: cardAccentInput.value || pendingSheet.accent,
+    },
+    createdAt: Date.now(),
+    updatedAt: Date.now(),
+  };
+
+  await saveUserCard(newCard);
+  deck.splice(1, 0, newCard);
+  closeImportModal();
+  setBinderOpen(false);
+  await selectCard(newCard, { playAwaken: true });
+  haptic([15, 25]);
+  showToast(`已保存「${newCard.name}」到本地卡册`);
+});
+
+// Backup export / import
+exportBinderBtn.addEventListener('click', async () => {
+  try {
+    const json = await exportBinderJson();
+    const blob = new Blob([json], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `holo-binder-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 4000);
+    showToast('卡册备份已导出');
+  } catch {
+    showToast('导出备份失败');
+  }
+});
+
+importBinderInput.addEventListener('change', async () => {
+  const file = importBinderInput.files?.[0];
+  if (!file) return;
+  try {
+    const count = await importBinderJson(file);
+    deck = await loadAllCards();
+    renderBinderGrid();
+    showToast(`已恢复 ${count} 张自定义卡牌`);
+  } catch (err) {
+    showToast(err?.message || '恢复备份失败');
+  } finally {
+    importBinderInput.value = '';
+  }
+});
+
+// Main interactive controls
+foilRow.addEventListener('click', (e) => {
+  const btn = e.target.closest('.foil-pill');
+  if (!btn || !activeCard) return;
+  const mode = btn.dataset.foil;
+  activeCard.params.foilMode = mode;
+  card.setParams({ foilMode: mode });
+  setActiveFoilPill(mode);
+  haptic(8);
+  showToast(`已切换：${FOIL_MODE_NAMES[mode] || mode}`, 1500);
+});
+
 let gyroActive = false;
 gyroBtn.addEventListener('click', async () => {
   if (gyroActive) {
@@ -62,17 +610,14 @@ gyroBtn.addEventListener('click', async () => {
     showToast('已关闭体感陀螺仪');
     return;
   }
-
   if (!window.isSecureContext) {
     showToast('体感陀螺仪需要 HTTPS 环境，当前请单指拖拽 360° 把玩', 3200);
     return;
   }
-
   if (typeof DeviceOrientationEvent === 'undefined') {
     showToast('当前设备或浏览器不支持陀螺仪', 2600);
     return;
   }
-
   try {
     const granted = await card.requestGyro();
     if (!granted) {
@@ -82,55 +627,90 @@ gyroBtn.addEventListener('click', async () => {
     gyroActive = true;
     card.setAttribute('gyro', '');
     gyroBtn.classList.add('active');
+    haptic(12);
     showToast('体感陀螺仪已开启，晃动手机试试');
   } catch {
     showToast('未获得体感权限，可在浏览器设置中开启', 2800);
   }
 });
 
-// Flip & cycle card backs
+function setSlabEnabled(enabled) {
+  slabCase.classList.toggle('enabled', enabled);
+  slabBtn.classList.toggle('active', enabled);
+  localStorage.setItem(LS_SLAB_ENABLED, enabled ? '1' : '0');
+}
+
+slabBtn.addEventListener('click', () => {
+  const next = !slabCase.classList.contains('enabled');
+  setSlabEnabled(next);
+  haptic(10);
+  showToast(next ? '已装入 PSA 亚克力评级砖壳' : '已取下保护砖壳', 1600);
+});
+
+recordBtn.addEventListener('click', () => {
+  if (spotlightCtrl.isActive()) spotlightCtrl.disable();
+  setDrawerOpen(false);
+  setBinderOpen(false);
+  recorder.start();
+});
+
+spotlightBtn.addEventListener('click', () => {
+  setDrawerOpen(false);
+  spotlightCtrl.toggle();
+});
+
 flipBtn.addEventListener('click', () => {
+  if (spotlightCtrl.isActive()) spotlightCtrl.disable();
   const toBack = card.flip();
-  showToast(toBack ? '已翻至收藏卡背' : '已翻回喷火龙正面', 1400);
+  haptic(10);
+  showToast(toBack ? '已翻至收藏卡背' : '已翻回正面', 1300);
 });
 
 backBtn.addEventListener('click', () => {
+  if (spotlightCtrl.isActive()) spotlightCtrl.disable();
+  card.removeAttribute('back-src');
   const styleKey = card.cycleBackStyle();
-  if (!card.isShowingBack()) {
-    card.showBack();
+  if (activeCard) {
+    activeCard.backBlob = null;
+    activeCard.params.backStyle = styleKey;
   }
-  showToast(`卡背款式：${BACK_STYLE_NAMES[styleKey] || styleKey}`, 1800);
+  if (!card.isShowingBack()) card.showBack();
+  haptic(10);
+  showToast(`卡背款式：${BACK_STYLE_NAMES[styleKey] || styleKey}`, 1700);
 });
 
-// 2D -> 3D Awaken reveal
+packBtn.addEventListener('click', () => {
+  if (spotlightCtrl.isActive()) spotlightCtrl.disable();
+  setDrawerOpen(false);
+  setBinderOpen(false);
+  packOpener.open(deck, activeCard?.id);
+});
+
 awakenBtn.addEventListener('click', () => {
-  card.playAwakenReveal({ holdFlatMs: 1200, sweepMs: 1100, showcaseTilt: true });
+  if (spotlightCtrl.isActive()) spotlightCtrl.disable();
+  setDrawerOpen(false);
+  card.playAwakenReveal({ holdFlatMs: 900, sweepMs: 1100, showcaseTilt: true });
   setActiveMotionChip('none');
-  showToast('正在播放 2D → 3D 觉醒光波', 1800);
+  showToast('正在播放 2D → 3D 觉醒光波', 1600);
 });
 
-// Reset view
 resetBtn.addEventListener('click', () => {
   card.resetView();
   showToast('已重置视角', 1200);
 });
 
-// Drawer open/close
-function setDrawerOpen(open) {
-  drawer.classList.toggle('open', open);
-  drawerScrim.classList.toggle('open', open);
-  drawer.setAttribute('aria-hidden', String(!open));
-  drawerScrim.setAttribute('aria-hidden', String(!open));
-  drawerBtn.classList.toggle('active', open);
-}
-
-drawerBtn.addEventListener('click', () => {
-  setDrawerOpen(!drawer.classList.contains('open'));
+savePresetBtn.addEventListener('click', async () => {
+  if (!activeCard) return;
+  try {
+    await saveCardOverrides(activeCard);
+    haptic([12, 20]);
+    showToast(`已保存「${activeCard.name}」的打光与卡背配置`);
+  } catch {
+    showToast('保存配置失败');
+  }
 });
-closeDrawerBtn.addEventListener('click', () => setDrawerOpen(false));
-drawerScrim.addEventListener('click', () => setDrawerOpen(false));
 
-// Parameter sliders
+// Parameter sliders & color pickers
 function bindSlider(inputId, valId, paramKey, decimals = 2) {
   const input = document.getElementById(inputId);
   const valEl = document.getElementById(valId);
@@ -138,6 +718,7 @@ function bindSlider(inputId, valId, paramKey, decimals = 2) {
     const v = Number(input.value);
     valEl.textContent = v.toFixed(decimals);
     card.setParams({ [paramKey]: v });
+    if (activeCard) activeCard.params[paramKey] = v;
   });
 }
 
@@ -146,23 +727,25 @@ bindSlider('rangeLight', 'valLight', 'lightPower', 2);
 bindSlider('rangeMetallic', 'valMetallic', 'metallic', 2);
 bindSlider('rangeFoil', 'valFoil', 'foil', 2);
 
-// View mode chips
+colorLightInput.addEventListener('input', () => {
+  const hex = colorLightInput.value;
+  card.setParams({ lightColor: hex });
+  if (activeCard) activeCard.params.lightColor = hex;
+});
+
+colorRimInput.addEventListener('input', () => {
+  const hex = colorRimInput.value;
+  card.setParams({ rimColor: hex });
+  if (activeCard) activeCard.params.rimColor = hex;
+});
+
 viewChips.addEventListener('click', (e) => {
   const btn = e.target.closest('.chip-btn');
   if (!btn) return;
   const mode = btn.dataset.debug;
   card.setParams({ debugMode: mode });
-  viewChips.querySelectorAll('.chip-btn').forEach((el) => {
-    el.classList.toggle('active', el === btn);
-  });
+  setActiveViewChip(mode);
 });
-
-// Motion mode chips
-function setActiveMotionChip(spinMode) {
-  motionChips.querySelectorAll('.chip-btn').forEach((el) => {
-    el.classList.toggle('active', el.dataset.spin === spinMode);
-  });
-}
 
 motionChips.addEventListener('click', (e) => {
   const btn = e.target.closest('.chip-btn');
@@ -170,12 +753,24 @@ motionChips.addEventListener('click', (e) => {
   const spin = btn.dataset.spin;
   card.stopAwakenReveal();
   card.setParams({ spinMode: spin });
+  if (activeCard) activeCard.params.spinMode = spin;
+  spotlightCtrl.syncPriorSpin(spin);
   setActiveMotionChip(spin);
 });
 
-// Reset active drag cleanly when returning from background
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) {
     card.dispatchEvent(new PointerEvent('pointercancel', { bubbles: false }));
   }
 });
+
+// Bootstrap
+(async () => {
+  if (localStorage.getItem(LS_SLAB_ENABLED) === '1') {
+    setSlabEnabled(true);
+  }
+  deck = await loadAllCards();
+  const savedId = localStorage.getItem(LS_ACTIVE_CARD);
+  const initial = deck.find((c) => c.id === savedId) || deck[0];
+  await selectCard(initial);
+})();

@@ -9,8 +9,8 @@
     <meta name="theme-color" content="#070a12" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-    <meta name="apple-mobile-web-app-title" content="喷火龙闪卡" />
-    <title>喷火龙 · 3D 物理全息闪卡</title>
+    <meta name="apple-mobile-web-app-title" content="3D 闪卡册" />
+    <title>3D 物理全息闪卡册</title>
     <link rel="manifest" href="./manifest.json" />
     <link rel="apple-touch-icon" href="./assets/icon-192.png" />
     <link rel="icon" type="image/png" href="./assets/icon-192.png" />
@@ -21,36 +21,70 @@
 
     <div class="app-shell">
       <header class="top-bar">
-        <div class="brand-pill">
+        <button class="binder-pill" id="binderBtn" type="button" aria-label="打开卡册">
           <span class="pulse-dot"></span>
-          <span>CHARIZARD · 3D HOLO</span>
-        </div>
-        <button class="reset-pill" id="resetBtn" type="button" aria-label="重置视角">
-          重置视角
+          <span class="binder-name" id="currentCardName">喷火龙 GX</span>
+          <span class="count-badge" id="cardCountBadge">1</span>
+          <span class="caret">▾</span>
         </button>
+
+        <div class="top-actions">
+          <button class="mini-pill" id="gyroBtn" type="button" aria-label="开启体感陀螺仪">
+            <span>⌖</span>
+            <span>体感</span>
+          </button>
+          <button class="mini-pill" id="slabBtn" type="button" aria-label="切换评级砖壳">
+            <span>▭</span>
+            <span>砖壳</span>
+          </button>
+          <button class="mini-pill" id="recordBtn" type="button" aria-label="录制展示视频">
+            <span class="rec-dot"></span>
+            <span>录屏</span>
+          </button>
+        </div>
       </header>
 
       <main class="stage">
-        <div class="card-frame">
-          <relight-card
-            id="card"
-            src="./assets/gbuffer_2x2.webp"
-            back-style="astrolabe"
-            depth="0.076"
-            normal-scale="1.35"
-            light-intensity="1.48"
-            light-color="#fff0d4"
-            rim-color="#ff8a3d"
-            metallic="0.94"
-            shadow="0.62"
-            foil="0.90"
-            foil-mode="prism"
-            tilt-max="28"
-            spin-mode="float"
-            reveal="1"
-          ></relight-card>
+        <div class="slab-case" id="slabCase">
+          <div class="slab-header" aria-hidden="true">
+            <div class="slab-title-col">
+              <span class="slab-name" id="slabName">喷火龙 GX</span>
+              <span class="slab-serial" id="slabSerial">#004/151 · HOLO</span>
+            </div>
+            <span class="slab-grade" id="slabGrade">GEM MT 10</span>
+          </div>
+
+          <div class="card-frame">
+            <relight-card
+              id="card"
+              src="./assets/gbuffer_2x2.webp"
+              back-style="astrolabe"
+              depth="0.076"
+              normal-scale="1.35"
+              light-intensity="1.48"
+              light-color="#fff0d4"
+              rim-color="#ff8a3d"
+              metallic="0.94"
+              shadow="0.62"
+              foil="0.90"
+              foil-mode="prism"
+              tilt-max="28"
+              spin-mode="float"
+              reveal="1"
+            ></relight-card>
+
+            <div class="spotlight-overlay" id="spotlightOverlay" aria-hidden="true">
+              <div class="spotlight-reticle" id="spotlightReticle"></div>
+            </div>
+          </div>
         </div>
-        <p class="gesture-hint">单指拖动 360° 旋转 · 双击复原</p>
+
+        <div class="rec-pill" id="recPill" role="status">
+          <span class="rec-live-dot"></span>
+          <span id="recText">录制中 4.8s</span>
+        </div>
+
+        <p class="gesture-hint" id="gestureHint">单指拖动 360° 旋转 · 双击复原</p>
       </main>
 
       <div class="toast" id="toast" role="status" aria-live="polite"></div>
@@ -64,9 +98,9 @@
         </div>
 
         <div class="action-row">
-          <button class="action-btn" id="gyroBtn" type="button">
-            <span class="btn-ico">⌖</span>
-            <span>体感</span>
+          <button class="action-btn" id="spotlightBtn" type="button">
+            <span class="btn-ico">☀</span>
+            <span>打光</span>
           </button>
           <button class="action-btn" id="flipBtn" type="button">
             <span class="btn-ico">⇄</span>
@@ -76,9 +110,9 @@
             <span class="btn-ico">❖</span>
             <span>卡背</span>
           </button>
-          <button class="action-btn" id="awakenBtn" type="button">
+          <button class="action-btn" id="packBtn" type="button">
             <span class="btn-ico">✦</span>
-            <span>觉醒</span>
+            <span>拆包</span>
           </button>
           <button class="action-btn" id="drawerBtn" type="button">
             <span class="btn-ico">⚙</span>
@@ -88,12 +122,13 @@
       </footer>
     </div>
 
+    <!-- Parameter Drawer -->
     <div class="drawer-scrim" id="drawerScrim" aria-hidden="true"></div>
     <section class="drawer" id="drawer" aria-hidden="true" aria-label="物理打光参数">
       <div class="drawer-handle" aria-hidden="true"></div>
       <div class="drawer-head">
         <span class="drawer-title">物理打光 &amp; 视差调参</span>
-        <button class="drawer-close" id="closeDrawerBtn" type="button" aria-label="关闭调参">完成</button>
+        <button class="drawer-close" id="closeDrawerBtn" type="button">完成</button>
       </div>
 
       <div class="drawer-body">
@@ -131,6 +166,17 @@
           </label>
         </div>
 
+        <div class="color-row">
+          <label class="color-chip">
+            <span>主光颜色</span>
+            <input id="colorLight" type="color" value="#fff0d4" />
+          </label>
+          <label class="color-chip">
+            <span>轮廓光色</span>
+            <input id="colorRim" type="color" value="#ff8a3d" />
+          </label>
+        </div>
+
         <div class="chip-section">
           <div class="chip-label">视图通道</div>
           <div class="chip-grid" id="viewChips">
@@ -149,8 +195,147 @@
             <button class="chip-btn" type="button" data-spin="none">静止</button>
           </div>
         </div>
+
+        <div class="drawer-actions">
+          <button class="drawer-act-btn" id="awakenBtn" type="button">✦ 觉醒光波</button>
+          <button class="drawer-act-btn" id="resetBtn" type="button">↺ 重置视角</button>
+          <button class="drawer-act-btn primary" id="savePresetBtn" type="button">💾 保存本卡参数</button>
+        </div>
       </div>
     </section>
+
+    <!-- Card Binder Drawer -->
+    <div class="drawer-scrim" id="binderScrim" aria-hidden="true"></div>
+    <section class="drawer binder-drawer" id="binderDrawer" aria-hidden="true" aria-label="我的 3D 闪卡册">
+      <div class="drawer-handle" aria-hidden="true"></div>
+      <div class="drawer-head">
+        <div>
+          <div class="drawer-title">我的 3D 闪卡册</div>
+          <div class="binder-sub">本地 IndexedDB 持久化存储 · 支持自定义导入</div>
+        </div>
+        <button class="drawer-close" id="closeBinderBtn" type="button">完成</button>
+      </div>
+
+      <div class="binder-toolbar">
+        <button class="toolbar-btn primary" id="openImportBtn" type="button">＋ 导入新卡</button>
+        <button class="toolbar-btn" id="exportBinderBtn" type="button">导出备份</button>
+        <label class="toolbar-btn">
+          <span>恢复备份</span>
+          <input id="importBinderInput" type="file" accept="application/json,.json" hidden />
+        </label>
+      </div>
+
+      <div class="binder-grid" id="binderGrid"></div>
+    </section>
+
+    <!-- Import / Edit Card Modal -->
+    <div class="modal-backdrop" id="importModal" aria-hidden="true" role="dialog" aria-modal="true">
+      <div class="modal-card">
+        <div class="modal-head">
+          <span class="modal-title" id="importModalTitle">导入新 3D 闪卡</span>
+          <button class="modal-close" id="closeImportBtn" type="button" aria-label="关闭">✕</button>
+        </div>
+
+        <form class="import-form" id="importForm">
+          <div class="upload-row">
+            <label class="sheet-drop" id="sheetDrop">
+              <img id="sheetPreviewImg" alt="预览" hidden />
+              <div class="sheet-empty" id="sheetPreviewEmpty">
+                <span class="plus-ico">＋</span>
+                <span>选择 2×2 G-Buffer 图</span>
+              </div>
+              <input id="sheetFileInput" type="file" accept="image/*" hidden />
+            </label>
+
+            <div class="upload-meta">
+              <label class="check-row">
+                <input id="autoSmoothCheck" type="checkbox" checked />
+                <span>浏览器自动防撕裂平滑</span>
+              </label>
+              <p class="upload-tip">
+                直接传 AI 刚生成的 2×2 拼图建议勾选；已经过脚本校准的图可取消勾选。
+              </p>
+              <div class="back-upload-row">
+                <label class="mini-file-btn">
+                  <span>自定义卡背图</span>
+                  <input id="backFileInput" type="file" accept="image/*" hidden />
+                </label>
+                <button class="mini-clear-btn" id="clearBackBtn" type="button" hidden>清除卡背</button>
+              </div>
+              <div class="back-hint" id="backFileHint">未选择自定义卡背（使用内置款）</div>
+            </div>
+          </div>
+
+          <div class="form-grid">
+            <label class="field">
+              <span>卡牌名称</span>
+              <input id="cardNameInput" type="text" maxlength="24" placeholder="例如：超级喷火龙 X" required />
+            </label>
+            <label class="field">
+              <span>编号 / 副标题</span>
+              <input id="cardSerialInput" type="text" maxlength="28" placeholder="#006/151" />
+            </label>
+            <label class="field">
+              <span>评级标签（砖壳用）</span>
+              <input id="cardGradeInput" type="text" maxlength="14" value="GEM MT 10" />
+            </label>
+            <label class="field">
+              <span>氛围主题色</span>
+              <input id="cardAccentInput" type="color" value="#ff7a2f" />
+            </label>
+          </div>
+
+          <div class="modal-actions">
+            <button class="modal-btn" id="cancelImportBtn" type="button">取消</button>
+            <button class="modal-btn primary" id="submitImportBtn" type="submit">保存到卡册</button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <!-- Pack Opening Overlay -->
+    <div class="pack-overlay" id="packOverlay" aria-hidden="true">
+      <button class="pack-close" id="closePackBtn" type="button" aria-label="关闭拆包">✕</button>
+      <div class="pack-count" id="packCountEl">卡池共 1 张闪卡</div>
+
+      <div class="booster-pack">
+        <div class="pack-top" id="packTop">
+          <div class="pack-crimp"></div>
+          <div class="pack-tear-line"></div>
+        </div>
+        <div class="pack-body">
+          <div class="pack-foil-sheen"></div>
+          <div class="pack-badge">COLLECTOR BOOSTER</div>
+          <div class="pack-emblem">✦</div>
+          <div class="pack-title">3D HOLO</div>
+          <div class="pack-sub">GEMINI NANO BANANA 3</div>
+        </div>
+      </div>
+
+      <div class="tear-track" id="tearTrack">
+        <div class="tear-fill" id="tearFill"></div>
+        <div class="tear-label">向右划开卡包封口 ≫</div>
+        <div class="tear-handle" id="tearHandle">➔</div>
+      </div>
+
+      <button class="quick-open-btn" id="quickOpenBtn" type="button">直接点此开包</button>
+      <div class="pack-flash" id="packFlash"></div>
+    </div>
+
+    <!-- Video Share Modal -->
+    <div class="modal-backdrop" id="shareModal" aria-hidden="true" role="dialog" aria-modal="true">
+      <div class="modal-card share-card">
+        <div class="modal-head">
+          <span class="modal-title">3D 闪卡展示视频</span>
+          <button class="modal-close" id="closeShareBtn" type="button" aria-label="关闭">✕</button>
+        </div>
+        <video class="share-video" id="sharePreview" autoplay loop muted playsinline controls></video>
+        <div class="modal-actions">
+          <button class="modal-btn" id="downloadBtn" type="button">下载视频</button>
+          <button class="modal-btn primary" id="shareBtn" type="button">分享 / 存相册</button>
+        </div>
+      </div>
+    </div>
 
     <script type="module" src="./relight-card.js"></script>
     <script type="module" src="./app.js"></script>

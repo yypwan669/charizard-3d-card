@@ -1,0 +1,27 @@
+[
+  {
+    "id": "builtin-charizard",
+    "builtin": true,
+    "name": "喷火龙 GX",
+    "subtitle": "CHARIZARD · 3D HOLO",
+    "grade": "GEM MT 10",
+    "serial": "#004/151",
+    "accent": "#ff7a2f",
+    "accent2": "#3ea8ff",
+    "src": "./assets/gbuffer_2x2.webp",
+    "autoSmooth": false,
+    "params": {
+      "depth": 0.076,
+      "normalScale": 1.35,
+      "lightPower": 1.48,
+      "lightColor": "#fff0d4",
+      "rimColor": "#ff8a3d",
+      "metallic": 0.94,
+      "shadowStr": 0.62,
+      "foil": 0.90,
+      "foilMode": "prism",
+      "backStyle": "astrolabe",
+      "spinMode": "float"
+    }
+  }
+]

@@ -1,7 +1,7 @@
 {
-  "name": "喷火龙 3D 物理全息闪卡",
-  "short_name": "喷火龙闪卡",
-  "description": "单图 G-Buffer 裸眼 3D 视差、物理打光与 360° 全息收藏闪卡 H5 展示页",
+  "name": "3D 物理全息闪卡册",
+  "short_name": "3D 闪卡册",
+  "description": "单图 G-Buffer 裸眼 3D 视差、物理打光、自定义卡册与拆包体验 H5 应用",
   "start_url": "./index.html",
   "display": "standalone",
   "orientation": "portrait",
