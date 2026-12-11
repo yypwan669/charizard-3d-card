@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#070a12" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="喷火龙闪卡" />
+    <title>喷火龙 · 3D 物理全息闪卡</title>
+    <link rel="manifest" href="./manifest.json" />
+    <link rel="apple-touch-icon" href="./assets/icon-192.png" />
+    <link rel="icon" type="image/png" href="./assets/icon-192.png" />
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <div class="ambient-bg" aria-hidden="true"></div>
+
+    <div class="app-shell">
+      <header class="top-bar">
+        <div class="brand-pill">
+          <span class="pulse-dot"></span>
+          <span>CHARIZARD · 3D HOLO</span>
+        </div>
+        <button class="reset-pill" id="resetBtn" type="button" aria-label="重置视角">
+          重置视角
+        </button>
+      </header>
+
+      <main class="stage">
+        <div class="card-frame">
+          <relight-card
+            id="card"
+            src="./assets/gbuffer_2x2.webp"
+            back-style="astrolabe"
+            depth="0.076"
+            normal-scale="1.35"
+            light-intensity="1.48"
+            light-color="#fff0d4"
+            rim-color="#ff8a3d"
+            metallic="0.94"
+            shadow="0.62"
+            foil="0.90"
+            foil-mode="prism"
+            tilt-max="28"
+            spin-mode="float"
+            reveal="1"
+          ></relight-card>
+        </div>
+        <p class="gesture-hint">单指拖动 360° 旋转 · 双击复原</p>
+      </main>
+
+      <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+      <footer class="bottom-dock">
+        <div class="foil-row" id="foilRow" role="group" aria-label="全息工艺">
+          <button class="foil-pill active" type="button" data-foil="prism">彩虹棱镜</button>
+          <button class="foil-pill" type="button" data-foil="cosmos">星尘</button>
+          <button class="foil-pill" type="button" data-foil="gold">流金</button>
+          <button class="foil-pill" type="button" data-foil="pbr">棚拍</button>
+        </div>
+
+        <div class="action-row">
+          <button class="action-btn" id="gyroBtn" type="button">
+            <span class="btn-ico">⌖</span>
+            <span>体感</span>
+          </button>
+          <button class="action-btn" id="flipBtn" type="button">
+            <span class="btn-ico">⇄</span>
+            <span>翻面</span>
+          </button>
+          <button class="action-btn" id="backBtn" type="button">
+            <span class="btn-ico">❖</span>
+            <span>卡背</span>
+          </button>
+          <button class="action-btn" id="awakenBtn" type="button">
+            <span class="btn-ico">✦</span>
+            <span>觉醒</span>
+          </button>
+          <button class="action-btn" id="drawerBtn" type="button">
+            <span class="btn-ico">⚙</span>
+            <span>调参</span>
+          </button>
+        </div>
+      </footer>
+    </div>
+
+    <div class="drawer-scrim" id="drawerScrim" aria-hidden="true"></div>
+    <section class="drawer" id="drawer" aria-hidden="true" aria-label="物理打光参数">
+      <div class="drawer-handle" aria-hidden="true"></div>
+      <div class="drawer-head">
+        <span class="drawer-title">物理打光 &amp; 视差调参</span>
+        <button class="drawer-close" id="closeDrawerBtn" type="button" aria-label="关闭调参">完成</button>
+      </div>
+
+      <div class="drawer-body">
+        <div class="slider-group">
+          <label class="slider-item">
+            <div class="slider-meta">
+              <span>3D 景深</span>
+              <span class="slider-val" id="valDepth">0.076</span>
+            </div>
+            <input id="rangeDepth" type="range" min="0" max="0.13" step="0.002" value="0.076" />
+          </label>
+
+          <label class="slider-item">
+            <div class="slider-meta">
+              <span>灯光强度</span>
+              <span class="slider-val" id="valLight">1.48</span>
+            </div>
+            <input id="rangeLight" type="range" min="0.4" max="2.2" step="0.02" value="1.48" />
+          </label>
+
+          <label class="slider-item">
+            <div class="slider-meta">
+              <span>金属反光</span>
+              <span class="slider-val" id="valMetallic">0.94</span>
+            </div>
+            <input id="rangeMetallic" type="range" min="0" max="1.4" step="0.02" value="0.94" />
+          </label>
+
+          <label class="slider-item">
+            <div class="slider-meta">
+              <span>全息闪膜</span>
+              <span class="slider-val" id="valFoil">0.90</span>
+            </div>
+            <input id="rangeFoil" type="range" min="0" max="1.5" step="0.02" value="0.90" />
+          </label>
+        </div>
+
+        <div class="chip-section">
+          <div class="chip-label">视图通道</div>
+          <div class="chip-grid" id="viewChips">
+            <button class="chip-btn active" type="button" data-debug="final">3D 闪卡</button>
+            <button class="chip-btn" type="button" data-debug="albedo">2D 原图</button>
+            <button class="chip-btn" type="button" data-debug="clay">白模打光</button>
+            <button class="chip-btn" type="button" data-debug="quad">2×2 原表</button>
+          </div>
+        </div>
+
+        <div class="chip-section">
+          <div class="chip-label">动态模式</div>
+          <div class="chip-grid chip-grid-3" id="motionChips">
+            <button class="chip-btn active" type="button" data-spin="float">微摆</button>
+            <button class="chip-btn" type="button" data-spin="turntable">360° 自转</button>
+            <button class="chip-btn" type="button" data-spin="none">静止</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <script type="module" src="./relight-card.js"></script>
+    <script type="module" src="./app.js"></script>
+  </body>
+</html>
