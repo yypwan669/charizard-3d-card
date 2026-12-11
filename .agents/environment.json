@@ -1,0 +1,9 @@
+{
+  "install": "python3 --version && node --version && for f in ./*.js; do node --check \"$f\"; done && python3 -c 'import json, os, sys; cards = json.load(open(\"cards.json\")); icons = json.load(open(\"manifest.json\")).get(\"icons\", []); missing = [p for p in [c[\"src\"] for c in cards] + [i[\"src\"] for i in icons] if not os.path.isfile(p)]; sys.exit(f\"Missing assets: {missing}\") if missing else print(f\"Verified {len(cards)} card(s) and {len(icons)} icon(s)\")'",
+  "terminals": [
+    {
+      "name": "Dev Server",
+      "command": "python3 -m http.server 8000"
+    }
+  ]
+}
