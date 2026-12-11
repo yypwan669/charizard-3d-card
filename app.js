@@ -43,10 +43,19 @@ const card = document.getElementById('card');
 const toastEl = document.getElementById('toast');
 const gestureHint = document.getElementById('gestureHint');
 
-// Top bar
-const binderBtn = document.getElementById('binderBtn');
+// Views
+const homeView = document.getElementById('homeView');
+const detailView = document.getElementById('detailView');
+const homeCountBadge = document.getElementById('homeCountBadge');
+const galleryGrid = document.getElementById('galleryGrid');
+const homeImportBtn = document.getElementById('homeImportBtn');
+const homePackBtn = document.getElementById('homePackBtn');
+const homeBackupBtn = document.getElementById('homeBackupBtn');
+
+// Detail Top bar
+const backToHomeBtn = document.getElementById('backToHomeBtn');
+const detailCardTitleBtn = document.getElementById('detailCardTitleBtn');
 const currentCardNameEl = document.getElementById('currentCardName');
-const cardCountBadge = document.getElementById('cardCountBadge');
 const gyroBtn = document.getElementById('gyroBtn');
 const slabBtn = document.getElementById('slabBtn');
 const recordBtn = document.getElementById('recordBtn');
@@ -79,12 +88,9 @@ const awakenBtn = document.getElementById('awakenBtn');
 const resetBtn = document.getElementById('resetBtn');
 const savePresetBtn = document.getElementById('savePresetBtn');
 
-// Binder drawer
-const binderDrawer = document.getElementById('binderDrawer');
-const binderScrim = document.getElementById('binderScrim');
-const closeBinderBtn = document.getElementById('closeBinderBtn');
-const binderGrid = document.getElementById('binderGrid');
-const openImportBtn = document.getElementById('openImportBtn');
+// Backup modal
+const backupModal = document.getElementById('backupModal');
+const closeBackupBtn = document.getElementById('closeBackupBtn');
 const exportBinderBtn = document.getElementById('exportBinderBtn');
 const importBinderInput = document.getElementById('importBinderInput');
 
@@ -108,9 +114,10 @@ const cardAccentInput = document.getElementById('cardAccentInput');
 
 let deck = [];
 let activeCard = null;
+let currentView = 'home';
 let activeSheetUrl = '';
 let activeBackUrl = '';
-let binderThumbUrls = [];
+let galleryThumbUrls = [];
 
 let editingCardId = null;
 let pendingSheet = null;
@@ -152,7 +159,7 @@ const packOpener = createPackOpener({
   closeBtn: document.getElementById('closePackBtn'),
   packCountEl: document.getElementById('packCountEl'),
   onDraw: async (drawn) => {
-    await selectCard(drawn, { playAwaken: true });
+    await openDetailView(drawn, { playAwaken: true });
     showToast(`抽中：${drawn.name}`, 2400);
   },
 });
@@ -219,7 +226,6 @@ async function selectCard(cardObj, { playAwaken = false } = {}) {
   document.documentElement.style.setProperty('--accent-1', cardObj.accent || '#ff7a2f');
   document.documentElement.style.setProperty('--accent-2', cardObj.accent2 || '#3ea8ff');
   currentCardNameEl.textContent = cardObj.name;
-  cardCountBadge.textContent = String(deck.length);
   slabNameEl.textContent = cardObj.name;
   slabSerialEl.textContent = cardObj.serial || cardObj.subtitle || 'COLLECTOR · 3D HOLO';
   slabGradeEl.textContent = cardObj.grade || 'GEM MT 10';
@@ -260,7 +266,8 @@ async function selectCard(cardObj, { playAwaken = false } = {}) {
     showToast('卡牌贴图加载失败');
   }
 
-  card.setParams({ ...cardObj.params, debugMode: 'final' });
+  const idleSpin = currentView === 'home' ? 'none' : cardObj.params.spinMode || 'float';
+  card.setParams({ ...cardObj.params, spinMode: idleSpin, debugMode: 'final' });
   spotlightCtrl.syncPriorSpin(cardObj.params.spinMode || 'float');
 
   if (playAwaken) {
@@ -268,29 +275,30 @@ async function selectCard(cardObj, { playAwaken = false } = {}) {
     setActiveMotionChip('none');
   }
 
-  renderBinderGrid();
+  renderGalleryGrid();
 }
 
-function renderBinderGrid() {
-  binderThumbUrls.forEach((u) => URL.revokeObjectURL(u));
-  binderThumbUrls = [];
-  binderGrid.innerHTML = '';
+function renderGalleryGrid() {
+  galleryThumbUrls.forEach((u) => URL.revokeObjectURL(u));
+  galleryThumbUrls = [];
+  galleryGrid.innerHTML = '';
 
-  cardCountBadge.textContent = String(deck.length);
+  homeCountBadge.textContent = `${deck.length} 张藏卡`;
 
   for (const item of deck) {
     const tile = document.createElement('div');
-    tile.className = `binder-tile${activeCard && item.id === activeCard.id ? ' active' : ''}`;
+    tile.className = 'gallery-card';
+    tile.style.setProperty('--tile-accent', item.accent || '#ff7a2f');
 
     const thumb = document.createElement('div');
     const useCrop = !item.thumbBlob;
-    thumb.className = `tile-thumb${useCrop ? ' q1-crop' : ''}`;
+    thumb.className = `gallery-thumb${useCrop ? ' q1-crop' : ''}`;
 
     const img = document.createElement('img');
     img.alt = item.name;
     if (item.thumbBlob) {
       const url = URL.createObjectURL(item.thumbBlob);
-      binderThumbUrls.push(url);
+      galleryThumbUrls.push(url);
       img.src = url;
     } else {
       img.src = item.src;
@@ -298,63 +306,131 @@ function renderBinderGrid() {
     thumb.appendChild(img);
 
     const tag = document.createElement('span');
-    tag.className = 'tile-tag';
+    tag.className = 'gallery-tag';
     tag.textContent = item.builtin ? '内置' : '自定义';
     thumb.appendChild(tag);
 
-    thumb.addEventListener('click', async () => {
-      setBinderOpen(false);
-      await selectCard(item);
-      haptic(10);
-    });
+    const grade = document.createElement('span');
+    grade.className = 'gallery-grade';
+    grade.textContent = item.grade || 'GEM MT 10';
+    thumb.appendChild(grade);
 
     const info = document.createElement('div');
-    info.className = 'tile-info';
+    info.className = 'gallery-info';
+
+    const titleRow = document.createElement('div');
+    titleRow.className = 'gallery-title-row';
 
     const title = document.createElement('div');
-    title.className = 'tile-title';
+    title.className = 'gallery-name';
     title.textContent = item.name;
 
+    const serial = document.createElement('div');
+    serial.className = 'gallery-serial';
+    serial.textContent = item.serial || '';
+
+    titleRow.appendChild(title);
+    if (serial.textContent) titleRow.appendChild(serial);
+
     const actions = document.createElement('div');
-    actions.className = 'tile-actions';
+    actions.className = 'gallery-actions';
 
     const editBtn = document.createElement('button');
-    editBtn.className = 'tile-btn';
+    editBtn.className = 'gallery-btn';
     editBtn.type = 'button';
     editBtn.textContent = '编辑';
-    editBtn.addEventListener('click', () => openImportModal(item));
+    editBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      openImportModal(item);
+    });
     actions.appendChild(editBtn);
 
     if (!item.builtin) {
       const delBtn = document.createElement('button');
-      delBtn.className = 'tile-btn danger';
+      delBtn.className = 'gallery-btn danger';
       delBtn.type = 'button';
       delBtn.textContent = '删除';
-      delBtn.addEventListener('click', async () => {
-        if (!confirm(`确定从卡册移除「${item.name}」吗？`)) return;
+      delBtn.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        if (!confirm(`确定从藏馆移除「${item.name}」吗？`)) return;
         await deleteUserCard(item.id);
         deck = deck.filter((c) => c.id !== item.id);
         if (activeCard && activeCard.id === item.id) {
-          await selectCard(deck[0]);
-        } else {
-          renderBinderGrid();
+          activeCard = deck[0] || null;
         }
-        showToast('已从本地卡册移除');
+        renderGalleryGrid();
+        showToast('已从本地藏馆移除');
       });
       actions.appendChild(delBtn);
     }
 
-    info.appendChild(title);
+    info.appendChild(titleRow);
     info.appendChild(actions);
     tile.appendChild(thumb);
     tile.appendChild(info);
-    binderGrid.appendChild(tile);
+
+    tile.addEventListener('click', () => {
+      haptic(10);
+      openDetailView(item);
+    });
+
+    galleryGrid.appendChild(tile);
   }
 }
 
-// Drawer helpers
+// View Navigation
+function setBackupOpen(open) {
+  backupModal.classList.toggle('open', open);
+  backupModal.setAttribute('aria-hidden', String(!open));
+}
+
+function openHomeView({ fromPopState = false } = {}) {
+  if (document.body.classList.contains('immersive')) {
+    exitImmersive();
+  }
+  if (spotlightCtrl.isActive()) spotlightCtrl.disable();
+  setDrawerOpen(false);
+  setBackupOpen(false);
+
+  currentView = 'home';
+  document.body.dataset.view = 'home';
+  homeView.classList.add('active');
+  detailView.classList.remove('active');
+
+  card.stopAwakenReveal?.();
+  card.setParams({ spinMode: 'none' });
+  renderGalleryGrid();
+
+  if (!fromPopState && history.state?.view === 'detail') {
+    history.back();
+  }
+}
+
+async function openDetailView(cardObj, { playAwaken = false, pushHistory = true } = {}) {
+  if (!cardObj) return;
+  setBackupOpen(false);
+
+  currentView = 'detail';
+  document.body.dataset.view = 'detail';
+  homeView.classList.remove('active');
+  detailView.classList.add('active');
+
+  card.resetView();
+  await selectCard(cardObj, { playAwaken });
+
+  if (pushHistory && history.state?.view !== 'detail') {
+    history.pushState({ view: 'detail', cardId: cardObj.id }, '');
+  }
+}
+
+window.addEventListener('popstate', () => {
+  if (currentView === 'detail' && history.state?.view !== 'detail') {
+    openHomeView({ fromPopState: true });
+  }
+});
+
+// Drawer & Home Toolbar helpers
 function setDrawerOpen(open) {
-  if (open) setBinderOpen(false);
   drawer.classList.toggle('open', open);
   drawerScrim.classList.toggle('open', open);
   drawer.setAttribute('aria-hidden', String(!open));
@@ -362,21 +438,21 @@ function setDrawerOpen(open) {
   drawerBtn.classList.toggle('active', open);
 }
 
-function setBinderOpen(open) {
-  if (open) setDrawerOpen(false);
-  binderDrawer.classList.toggle('open', open);
-  binderScrim.classList.toggle('open', open);
-  binderDrawer.setAttribute('aria-hidden', String(!open));
-  binderScrim.setAttribute('aria-hidden', String(!open));
-}
-
 drawerBtn.addEventListener('click', () => setDrawerOpen(!drawer.classList.contains('open')));
 closeDrawerBtn.addEventListener('click', () => setDrawerOpen(false));
 drawerScrim.addEventListener('click', () => setDrawerOpen(false));
 
-binderBtn.addEventListener('click', () => setBinderOpen(!binderDrawer.classList.contains('open')));
-closeBinderBtn.addEventListener('click', () => setBinderOpen(false));
-binderScrim.addEventListener('click', () => setBinderOpen(false));
+backToHomeBtn.addEventListener('click', () => {
+  haptic(8);
+  openHomeView();
+});
+detailCardTitleBtn.addEventListener('click', () => {
+  if (activeCard) openImportModal(activeCard);
+});
+homeImportBtn.addEventListener('click', () => openImportModal(null));
+homePackBtn.addEventListener('click', () => packOpener.open(deck, activeCard?.id));
+homeBackupBtn.addEventListener('click', () => setBackupOpen(true));
+closeBackupBtn.addEventListener('click', () => setBackupOpen(false));
 
 // Import / Edit Modal
 function resetImportForm() {
@@ -442,7 +518,6 @@ function closeImportModal() {
   resetImportForm();
 }
 
-openImportBtn.addEventListener('click', () => openImportModal(null));
 closeImportBtn.addEventListener('click', closeImportModal);
 cancelImportBtn.addEventListener('click', closeImportModal);
 
@@ -521,8 +596,12 @@ importForm.addEventListener('submit', async (e) => {
     await saveCardOverrides(target);
     deck[idx] = target;
     closeImportModal();
-    setBinderOpen(false);
-    await selectCard(target);
+    renderGalleryGrid();
+    if (currentView === 'detail' && activeCard && activeCard.id === target.id) {
+      await selectCard(target);
+    } else if (activeCard && activeCard.id === target.id) {
+      activeCard = target;
+    }
     showToast('卡牌信息已更新');
     return;
   }
@@ -551,10 +630,10 @@ importForm.addEventListener('submit', async (e) => {
   await saveUserCard(newCard);
   deck.splice(1, 0, newCard);
   closeImportModal();
-  setBinderOpen(false);
-  await selectCard(newCard, { playAwaken: true });
+  renderGalleryGrid();
+  await openDetailView(newCard, { playAwaken: true });
   haptic([15, 25]);
-  showToast(`已保存「${newCard.name}」到本地卡册`);
+  showToast(`已保存「${newCard.name}」并进入 3D 预览`);
 });
 
 // Backup export / import
@@ -582,7 +661,8 @@ importBinderInput.addEventListener('change', async () => {
   try {
     const count = await importBinderJson(file);
     deck = await loadAllCards();
-    renderBinderGrid();
+    renderGalleryGrid();
+    setBackupOpen(false);
     showToast(`已恢复 ${count} 张自定义卡牌`);
   } catch (err) {
     showToast(err?.message || '恢复备份失败');
@@ -652,7 +732,6 @@ slabBtn.addEventListener('click', () => {
 recordBtn.addEventListener('click', () => {
   if (spotlightCtrl.isActive()) spotlightCtrl.disable();
   setDrawerOpen(false);
-  setBinderOpen(false);
   recorder.start();
 });
 
@@ -661,7 +740,6 @@ let enteredNativeFs = false;
 
 async function enterImmersive() {
   setDrawerOpen(false);
-  setBinderOpen(false);
   document.body.classList.add('immersive');
   haptic(10);
   showToast('已进入沉浸全屏（右上角退出）', 1800);
@@ -741,7 +819,6 @@ backBtn.addEventListener('click', () => {
 packBtn.addEventListener('click', () => {
   if (spotlightCtrl.isActive()) spotlightCtrl.disable();
   setDrawerOpen(false);
-  setBinderOpen(false);
   packOpener.open(deck, activeCard?.id);
 });
 
@@ -823,8 +900,9 @@ document.addEventListener('visibilitychange', () => {
   }
 });
 
-// Bootstrap
+// Bootstrap: start on Home card selection gallery
 (async () => {
+  document.body.dataset.view = 'home';
   if (localStorage.getItem(LS_SLAB_ENABLED) === '1') {
     setSlabEnabled(true);
   }

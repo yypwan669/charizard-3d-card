@@ -22,111 +22,141 @@
       ✕ 退出全屏
     </button>
 
-    <div class="app-shell">
-      <header class="top-bar">
-        <button class="binder-pill" id="binderBtn" type="button" aria-label="打开卡册">
-          <span class="pulse-dot"></span>
-          <span class="binder-name" id="currentCardName">喷火龙 GX</span>
-          <span class="count-badge" id="cardCountBadge">1</span>
-          <span class="caret">▾</span>
-        </button>
-
-        <div class="top-actions">
-          <button class="mini-pill" id="gyroBtn" type="button" aria-label="开启体感陀螺仪">
-            <span>⌖</span>
-            <span>体感</span>
-          </button>
-          <button class="mini-pill" id="slabBtn" type="button" aria-label="切换评级砖壳">
-            <span>▭</span>
-            <span>砖壳</span>
-          </button>
-          <button class="mini-pill" id="recordBtn" type="button" aria-label="录制展示视频">
-            <span class="rec-dot"></span>
-            <span>录屏</span>
-          </button>
-          <button class="mini-pill icon-only" id="fullscreenBtn" type="button" title="沉浸全屏" aria-label="沉浸全屏">
-            ⛶
-          </button>
+    <!-- View 1: Home Card Selection Gallery -->
+    <section class="view home-view active" id="homeView" aria-label="闪卡藏馆">
+      <header class="home-header">
+        <div class="home-title-row">
+          <div class="home-title-wrap">
+            <span class="pulse-dot"></span>
+            <h1 class="home-title">3D 闪卡藏馆</h1>
+          </div>
+          <span class="home-count" id="homeCountBadge">1 张藏卡</span>
         </div>
+        <p class="home-sub">点击任意卡牌进入 3D 物理打光 · 导入卡牌长久存于本机</p>
       </header>
 
-      <main class="stage">
-        <div class="slab-case" id="slabCase">
-          <div class="slab-header" aria-hidden="true">
-            <div class="slab-title-col">
-              <span class="slab-name" id="slabName">喷火龙 GX</span>
-              <span class="slab-serial" id="slabSerial">#004/151 · HOLO</span>
-            </div>
-            <span class="slab-grade" id="slabGrade">GEM MT 10</span>
-          </div>
+      <div class="home-scroll">
+        <div class="gallery-grid" id="galleryGrid"></div>
+      </div>
 
-          <div class="card-frame">
-            <relight-card
-              id="card"
-              src="./assets/gbuffer_2x2.webp"
-              back-style="astrolabe"
-              depth="0.076"
-              normal-scale="1.35"
-              light-intensity="1.48"
-              light-color="#fff0d4"
-              rim-color="#ff8a3d"
-              metallic="0.94"
-              shadow="0.62"
-              foil="0.90"
-              foil-mode="prism"
-              tilt-max="28"
-              spin-mode="float"
-              reveal="1"
-            ></relight-card>
-
-            <div class="spotlight-overlay" id="spotlightOverlay" aria-hidden="true">
-              <div class="spotlight-reticle" id="spotlightReticle"></div>
-            </div>
-          </div>
-        </div>
-
-        <div class="rec-pill" id="recPill" role="status">
-          <span class="rec-live-dot"></span>
-          <span id="recText">录制中 4.8s</span>
-        </div>
-
-        <p class="gesture-hint" id="gestureHint">单指拖动 360° 旋转 · 双击复原</p>
-      </main>
-
-      <div class="toast" id="toast" role="status" aria-live="polite"></div>
-
-      <footer class="bottom-dock">
-        <div class="foil-row" id="foilRow" role="group" aria-label="全息工艺">
-          <button class="foil-pill active" type="button" data-foil="prism">彩虹棱镜</button>
-          <button class="foil-pill" type="button" data-foil="cosmos">星尘</button>
-          <button class="foil-pill" type="button" data-foil="gold">流金</button>
-          <button class="foil-pill" type="button" data-foil="pbr">棚拍</button>
-        </div>
-
-        <div class="action-row">
-          <button class="action-btn" id="spotlightBtn" type="button">
-            <span class="btn-ico">☀</span>
-            <span>打光</span>
-          </button>
-          <button class="action-btn" id="flipBtn" type="button">
-            <span class="btn-ico">⇄</span>
-            <span>翻面</span>
-          </button>
-          <button class="action-btn" id="backBtn" type="button">
-            <span class="btn-ico">❖</span>
-            <span>卡背</span>
-          </button>
-          <button class="action-btn" id="packBtn" type="button">
-            <span class="btn-ico">✦</span>
-            <span>拆包</span>
-          </button>
-          <button class="action-btn" id="drawerBtn" type="button">
-            <span class="btn-ico">⚙</span>
-            <span>调参</span>
-          </button>
-        </div>
+      <footer class="home-bottom-bar">
+        <button class="home-sub-btn" id="homePackBtn" type="button">✦ 拆包</button>
+        <button class="home-import-btn" id="homeImportBtn" type="button">＋ 导入新闪卡</button>
+        <button class="home-sub-btn" id="homeBackupBtn" type="button">⇅ 备份</button>
       </footer>
-    </div>
+    </section>
+
+    <!-- View 2: 3D Relight Card Detail Screen -->
+    <section class="view detail-view" id="detailView" aria-label="3D 物理打光台">
+      <div class="app-shell">
+        <header class="top-bar">
+          <div class="detail-left">
+            <button class="back-pill" id="backToHomeBtn" type="button" aria-label="返回卡牌选择">
+              ‹ 返回
+            </button>
+            <button class="card-title-pill" id="detailCardTitleBtn" type="button" title="编辑卡牌信息">
+              <span class="pulse-dot"></span>
+              <span class="binder-name" id="currentCardName">喷火龙 GX</span>
+            </button>
+          </div>
+
+          <div class="top-actions">
+            <button class="mini-pill" id="gyroBtn" type="button" aria-label="开启体感陀螺仪">
+              <span>⌖</span>
+              <span>体感</span>
+            </button>
+            <button class="mini-pill" id="slabBtn" type="button" aria-label="切换评级砖壳">
+              <span>▭</span>
+              <span>砖壳</span>
+            </button>
+            <button class="mini-pill" id="recordBtn" type="button" aria-label="录制展示视频">
+              <span class="rec-dot"></span>
+              <span>录屏</span>
+            </button>
+            <button class="mini-pill icon-only" id="fullscreenBtn" type="button" title="沉浸全屏" aria-label="沉浸全屏">
+              ⛶
+            </button>
+          </div>
+        </header>
+
+        <main class="stage">
+          <div class="slab-case" id="slabCase">
+            <div class="slab-header" aria-hidden="true">
+              <div class="slab-title-col">
+                <span class="slab-name" id="slabName">喷火龙 GX</span>
+                <span class="slab-serial" id="slabSerial">#004/151 · HOLO</span>
+              </div>
+              <span class="slab-grade" id="slabGrade">GEM MT 10</span>
+            </div>
+
+            <div class="card-frame">
+              <relight-card
+                id="card"
+                src="./assets/gbuffer_2x2.webp"
+                back-style="astrolabe"
+                depth="0.076"
+                normal-scale="1.35"
+                light-intensity="1.48"
+                light-color="#fff0d4"
+                rim-color="#ff8a3d"
+                metallic="0.94"
+                shadow="0.62"
+                foil="0.90"
+                foil-mode="prism"
+                tilt-max="28"
+                spin-mode="float"
+                reveal="1"
+              ></relight-card>
+
+              <div class="spotlight-overlay" id="spotlightOverlay" aria-hidden="true">
+                <div class="spotlight-reticle" id="spotlightReticle"></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="rec-pill" id="recPill" role="status">
+            <span class="rec-live-dot"></span>
+            <span id="recText">录制中 4.8s</span>
+          </div>
+
+          <p class="gesture-hint" id="gestureHint">单指拖动 360° 旋转 · 双击复原</p>
+        </main>
+
+        <footer class="bottom-dock">
+          <div class="foil-row" id="foilRow" role="group" aria-label="全息工艺">
+            <button class="foil-pill active" type="button" data-foil="prism">彩虹棱镜</button>
+            <button class="foil-pill" type="button" data-foil="cosmos">星尘</button>
+            <button class="foil-pill" type="button" data-foil="gold">流金</button>
+            <button class="foil-pill" type="button" data-foil="pbr">棚拍</button>
+          </div>
+
+          <div class="action-row">
+            <button class="action-btn" id="spotlightBtn" type="button">
+              <span class="btn-ico">☀</span>
+              <span>打光</span>
+            </button>
+            <button class="action-btn" id="flipBtn" type="button">
+              <span class="btn-ico">⇄</span>
+              <span>翻面</span>
+            </button>
+            <button class="action-btn" id="backBtn" type="button">
+              <span class="btn-ico">❖</span>
+              <span>卡背</span>
+            </button>
+            <button class="action-btn" id="packBtn" type="button">
+              <span class="btn-ico">✦</span>
+              <span>拆包</span>
+            </button>
+            <button class="action-btn" id="drawerBtn" type="button">
+              <span class="btn-ico">⚙</span>
+              <span>调参</span>
+            </button>
+          </div>
+        </footer>
+      </div>
+    </section>
+
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
     <!-- Parameter Drawer -->
     <div class="drawer-scrim" id="drawerScrim" aria-hidden="true"></div>
@@ -210,29 +240,25 @@
       </div>
     </section>
 
-    <!-- Card Binder Drawer -->
-    <div class="drawer-scrim" id="binderScrim" aria-hidden="true"></div>
-    <section class="drawer binder-drawer" id="binderDrawer" aria-hidden="true" aria-label="我的 3D 闪卡册">
-      <div class="drawer-handle" aria-hidden="true"></div>
-      <div class="drawer-head">
-        <div>
-          <div class="drawer-title">我的 3D 闪卡册</div>
-          <div class="binder-sub">本地 IndexedDB 持久化存储 · 支持自定义导入</div>
+    <!-- Backup / Restore Modal -->
+    <div class="modal-backdrop" id="backupModal" aria-hidden="true" role="dialog" aria-modal="true">
+      <div class="modal-card backup-card">
+        <div class="modal-head">
+          <span class="modal-title">卡册备份与恢复</span>
+          <button class="modal-close" id="closeBackupBtn" type="button" aria-label="关闭">✕</button>
         </div>
-        <button class="drawer-close" id="closeBinderBtn" type="button">完成</button>
+        <p class="backup-desc">
+          所有导入的自定义卡牌与个性化调参都安全存储在当前手机浏览器的 IndexedDB 中。换设备或清理缓存前可先导出备份文件。
+        </p>
+        <div class="backup-actions">
+          <button class="modal-btn primary" id="exportBinderBtn" type="button">导出卡册备份 (.json)</button>
+          <label class="modal-btn backup-import-label">
+            <span>从备份文件恢复</span>
+            <input id="importBinderInput" type="file" accept="application/json,.json" hidden />
+          </label>
+        </div>
       </div>
-
-      <div class="binder-toolbar">
-        <button class="toolbar-btn primary" id="openImportBtn" type="button">＋ 导入新卡</button>
-        <button class="toolbar-btn" id="exportBinderBtn" type="button">导出备份</button>
-        <label class="toolbar-btn">
-          <span>恢复备份</span>
-          <input id="importBinderInput" type="file" accept="application/json,.json" hidden />
-        </label>
-      </div>
-
-      <div class="binder-grid" id="binderGrid"></div>
-    </section>
+    </div>
 
     <!-- Import / Edit Card Modal -->
     <div class="modal-backdrop" id="importModal" aria-hidden="true" role="dialog" aria-modal="true">
