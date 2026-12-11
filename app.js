@@ -48,6 +48,11 @@ const gestureHint = document.getElementById('gestureHint');
 const homeView = document.getElementById('homeView');
 const detailView = document.getElementById('detailView');
 const homeCountBadge = document.getElementById('homeCountBadge');
+const homeCountNum = document.getElementById('homeCountNum');
+const galleryTabs = document.getElementById('galleryTabs');
+const tabCountAll = document.getElementById('tabCountAll');
+const tabCountBuiltin = document.getElementById('tabCountBuiltin');
+const tabCountCustom = document.getElementById('tabCountCustom');
 const galleryGrid = document.getElementById('galleryGrid');
 const homeImportBtn = document.getElementById('homeImportBtn');
 const homePackBtn = document.getElementById('homePackBtn');
@@ -57,6 +62,7 @@ const homeBackupBtn = document.getElementById('homeBackupBtn');
 const backToHomeBtn = document.getElementById('backToHomeBtn');
 const detailCardTitleBtn = document.getElementById('detailCardTitleBtn');
 const currentCardNameEl = document.getElementById('currentCardName');
+const currentCardMetaEl = document.getElementById('currentCardMeta');
 const gyroBtn = document.getElementById('gyroBtn');
 const slabBtn = document.getElementById('slabBtn');
 const recordBtn = document.getElementById('recordBtn');
@@ -128,7 +134,10 @@ const cardAccentInput = document.getElementById('cardAccentInput');
 
 let deck = [];
 let activeCard = null;
-let currentView = 'home';
+let currentView = 'detail';
+let galleryFilter = 'all';
+let suppressNextPopState = false;
+let activeCardDirty = false;
 let activeSheetUrl = '';
 let activeBackUrl = '';
 let galleryThumbUrls = [];
@@ -240,15 +249,19 @@ async function selectCard(cardObj, { playAwaken = false } = {}) {
   if (spotlightCtrl.isActive()) spotlightCtrl.disable();
 
   activeCard = cardObj;
+  activeCardDirty = false;
   localStorage.setItem(LS_ACTIVE_CARD, cardObj.id);
 
   // Ambient colors & header/slab metadata
   document.documentElement.style.setProperty('--accent-1', cardObj.accent || '#ff7a2f');
   document.documentElement.style.setProperty('--accent-2', cardObj.accent2 || '#3ea8ff');
   currentCardNameEl.textContent = cardObj.name;
+  const serialPart = (cardObj.serial || '').trim();
+  const gradePart = (cardObj.grade || 'GEM MT 10').trim();
+  currentCardMetaEl.textContent = serialPart ? `${serialPart} · ${gradePart}` : gradePart;
   slabNameEl.textContent = cardObj.name;
   slabSerialEl.textContent = cardObj.serial || cardObj.subtitle || 'COLLECTOR · 3D HOLO';
-  slabGradeEl.textContent = cardObj.grade || 'GEM MT 10';
+  slabGradeEl.textContent = gradePart;
 
   syncControlsFromCard(cardObj);
 
@@ -303,9 +316,47 @@ function renderGalleryGrid() {
   galleryThumbUrls = [];
   galleryGrid.innerHTML = '';
 
-  homeCountBadge.textContent = `${deck.length} 张藏卡`;
+  const totalCount = deck.length;
+  const builtinCount = deck.filter((c) => c.builtin).length;
+  const customCount = totalCount - builtinCount;
 
-  for (const item of deck) {
+  homeCountNum.textContent = String(totalCount);
+  tabCountAll.textContent = String(totalCount);
+  tabCountBuiltin.textContent = String(builtinCount);
+  tabCountCustom.textContent = String(customCount);
+
+  const filteredDeck = deck.filter((item) => {
+    if (galleryFilter === 'builtin') return Boolean(item.builtin);
+    if (galleryFilter === 'custom') return !item.builtin;
+    return true;
+  });
+
+  if (!filteredDeck.length) {
+    const empty = document.createElement('div');
+    empty.className = 'gallery-empty';
+
+    const emptyText = document.createElement('div');
+    emptyText.textContent =
+      galleryFilter === 'custom'
+        ? '还没有自定义闪卡，导入一张 2×2 G-Buffer 图开始制作'
+        : '暂无符合条件的闪卡';
+    empty.appendChild(emptyText);
+
+    if (galleryFilter === 'custom') {
+      const emptyBtn = document.createElement('button');
+      emptyBtn.className = 'gallery-empty-btn';
+      emptyBtn.type = 'button';
+      emptyBtn.innerHTML =
+        '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span>导入新闪卡</span>';
+      emptyBtn.addEventListener('click', () => openImportModal(null));
+      empty.appendChild(emptyBtn);
+    }
+
+    galleryGrid.appendChild(empty);
+    return;
+  }
+
+  for (const item of filteredDeck) {
     const tile = document.createElement('div');
     tile.className = 'gallery-card';
     tile.style.setProperty('--tile-accent', item.accent || '#ff7a2f');
@@ -347,7 +398,7 @@ function renderGalleryGrid() {
 
     const serial = document.createElement('div');
     serial.className = 'gallery-serial';
-    serial.textContent = item.serial || '';
+    serial.textContent = item.serial || (item.builtin ? '' : '#CUSTOM');
 
     titleRow.appendChild(title);
     if (serial.textContent) titleRow.appendChild(serial);
@@ -358,7 +409,8 @@ function renderGalleryGrid() {
     const editBtn = document.createElement('button');
     editBtn.className = 'gallery-btn';
     editBtn.type = 'button';
-    editBtn.textContent = '编辑';
+    editBtn.innerHTML =
+      '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5z"/></svg><span>编辑</span>';
     editBtn.addEventListener('click', (e) => {
       e.stopPropagation();
       openImportModal(item);
@@ -369,7 +421,10 @@ function renderGalleryGrid() {
       const delBtn = document.createElement('button');
       delBtn.className = 'gallery-btn danger';
       delBtn.type = 'button';
-      delBtn.textContent = '删除';
+      delBtn.setAttribute('aria-label', '删除');
+      delBtn.title = '删除';
+      delBtn.innerHTML =
+        '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6M14 11v6"/></svg>';
       delBtn.addEventListener('click', async (e) => {
         e.stopPropagation();
         if (!confirm(`确定从藏馆移除「${item.name}」吗？`)) return;
@@ -377,6 +432,7 @@ function renderGalleryGrid() {
         deck = deck.filter((c) => c.id !== item.id);
         if (activeCard && activeCard.id === item.id) {
           activeCard = deck[0] || null;
+          activeCardDirty = true;
         }
         renderGalleryGrid();
         showToast('已从本地藏馆移除');
@@ -398,7 +454,22 @@ function renderGalleryGrid() {
   }
 }
 
-// View Navigation
+galleryTabs.addEventListener('click', (e) => {
+  const btn = e.target.closest('.gallery-tab');
+  if (!btn) return;
+  const nextFilter = btn.dataset.filter || 'all';
+  if (nextFilter === galleryFilter) return;
+  galleryFilter = nextFilter;
+  galleryTabs.querySelectorAll('.gallery-tab').forEach((el) => {
+    const active = el === btn;
+    el.classList.toggle('active', active);
+    el.setAttribute('aria-selected', String(active));
+  });
+  haptic(6);
+  renderGalleryGrid();
+});
+
+// View Navigation (Main = detail 3D view, Secondary = home gallery view)
 function setBackupOpen(open) {
   backupModal.classList.toggle('open', open);
   backupModal.setAttribute('aria-hidden', String(!open));
@@ -421,13 +492,14 @@ function openHomeView({ fromPopState = false } = {}) {
   card.setParams({ spinMode: 'none' });
   renderGalleryGrid();
 
-  if (!fromPopState && history.state?.view === 'detail') {
-    history.back();
+  if (!fromPopState && history.state?.view !== 'home') {
+    history.pushState({ view: 'home' }, '');
   }
 }
 
-async function openDetailView(cardObj, { playAwaken = false, pushHistory = true } = {}) {
-  if (!cardObj) return;
+async function openDetailView(cardObj, { playAwaken = false, fromPopState = false } = {}) {
+  const target = cardObj || activeCard || deck[0];
+  if (!target) return;
   setBackupOpen(false);
 
   currentView = 'detail';
@@ -435,16 +507,27 @@ async function openDetailView(cardObj, { playAwaken = false, pushHistory = true 
   homeView.classList.remove('active');
   detailView.classList.add('active');
 
-  card.resetView();
-  await selectCard(cardObj, { playAwaken });
+  if (target.id !== activeCard?.id || activeCardDirty || playAwaken) {
+    card.resetView();
+    await selectCard(target, { playAwaken });
+  } else {
+    card.setParams({ spinMode: activeCard.params.spinMode || 'float' });
+  }
 
-  if (pushHistory && history.state?.view !== 'detail') {
-    history.pushState({ view: 'detail', cardId: cardObj.id }, '');
+  if (!fromPopState && history.state?.view === 'home') {
+    suppressNextPopState = true;
+    history.back();
   }
 }
 
 window.addEventListener('popstate', () => {
-  if (currentView === 'detail' && history.state?.view !== 'detail') {
+  if (suppressNextPopState) {
+    suppressNextPopState = false;
+    return;
+  }
+  if (currentView === 'home' && history.state?.view !== 'home') {
+    openDetailView(activeCard || deck[0], { fromPopState: true });
+  } else if (currentView === 'detail' && history.state?.view === 'home') {
     openHomeView({ fromPopState: true });
   }
 });
@@ -773,6 +856,7 @@ importForm.addEventListener('submit', async (e) => {
       await selectCard(target);
     } else if (activeCard && activeCard.id === target.id) {
       activeCard = target;
+      activeCardDirty = true;
     }
     showToast('卡牌信息已更新');
     return;
@@ -800,7 +884,8 @@ importForm.addEventListener('submit', async (e) => {
   };
 
   await saveUserCard(newCard);
-  deck.splice(1, 0, newCard);
+  const customInsertIdx = deck.findIndex((c) => !c.builtin);
+  deck.splice(customInsertIdx === -1 ? deck.length : customInsertIdx, 0, newCard);
   closeImportModal();
   renderGalleryGrid();
   await openDetailView(newCard, { playAwaken: true });
@@ -1072,9 +1157,9 @@ document.addEventListener('visibilitychange', () => {
   }
 });
 
-// Bootstrap: start on Home card selection gallery
+// Bootstrap: start on Main 3D relight stage
 (async () => {
-  document.body.dataset.view = 'home';
+  document.body.dataset.view = 'detail';
   if (localStorage.getItem(LS_SLAB_ENABLED) === '1') {
     setSlabEnabled(true);
   }

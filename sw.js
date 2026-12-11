@@ -1,4 +1,4 @@
-const CACHE_NAME = 'charizard-h5-v5';
+const CACHE_NAME = 'charizard-h5-v6';
 
 const PRECACHE_URLS = [
   './',
