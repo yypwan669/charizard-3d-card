@@ -1,6 +1,7 @@
 [
   {
     "id": "builtin-charizard",
+    "kind": "gbuffer",
     "builtin": true,
     "name": "喷火龙 GX",
     "subtitle": "CHARIZARD · 3D HOLO",
@@ -21,7 +22,41 @@
       "foil": 0.90,
       "foilMode": "prism",
       "backStyle": "astrolabe",
-      "spinMode": "float"
+      "spinMode": "float",
+      "fxType": "none",
+      "fxIntensity": 1.0
+    }
+  },
+  {
+    "id": "builtin-rainy-umbrella",
+    "kind": "parallax25d",
+    "builtin": true,
+    "name": "雨夜黑伞",
+    "subtitle": "RAINY NIGHT · 2.5D RGBA",
+    "grade": "2.5D PRO",
+    "serial": "#002 · 3 LAYERS",
+    "accent": "#5b8cff",
+    "accent2": "#d6b88d",
+    "src": "./assets/rainy-umbrella/thumb.webp",
+    "layers": [
+      { "src": "./assets/rainy-umbrella/L1.webp", "depth": -0.35, "overscan": 1.10 },
+      { "src": "./assets/rainy-umbrella/L2.webp", "depth": 0.25, "overscan": 1.12 },
+      { "src": "./assets/rainy-umbrella/L3.webp", "depth": 0.85, "overscan": 1.14, "bobY": 3.5, "rotDeg": 0.55 }
+    ],
+    "params": {
+      "depth": 0.088,
+      "normalScale": 1.0,
+      "lightPower": 1.15,
+      "lightColor": "#d9e8ff",
+      "rimColor": "#5b8cff",
+      "metallic": 0.65,
+      "shadowStr": 0.35,
+      "foil": 0.45,
+      "foilMode": "pbr",
+      "backStyle": "cyber",
+      "spinMode": "float",
+      "fxType": "rain",
+      "fxIntensity": 1.0
     }
   }
 ]

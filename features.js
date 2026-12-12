@@ -296,7 +296,7 @@ export function createShowcaseRecorder({
 
   async function start() {
     if (recording) return;
-    const canvas = card.shadowRoot?.querySelector('canvas');
+    const canvas = card.getCaptureCanvas?.() || card.shadowRoot?.querySelector('canvas');
     if (!canvas) {
       showToast('卡牌尚未加载完成');
       return;

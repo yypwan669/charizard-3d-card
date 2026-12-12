@@ -286,6 +286,23 @@
           </label>
         </div>
 
+        <div class="chip-section" id="parallaxFxSection" hidden>
+          <div class="chip-label">2.5D 氛围特效</div>
+          <div class="chip-grid" id="fxChips">
+            <button class="chip-btn active" type="button" data-fx="rain">雨丝</button>
+            <button class="chip-btn" type="button" data-fx="stars">星尘</button>
+            <button class="chip-btn" type="button" data-fx="embers">余烬</button>
+            <button class="chip-btn" type="button" data-fx="none">关闭</button>
+          </div>
+          <label class="slider-item fx-slider-item">
+            <div class="slider-meta">
+              <span>特效密度</span>
+              <span class="slider-val" id="valFxIntensity">1.00</span>
+            </div>
+            <input id="rangeFxIntensity" type="range" min="0" max="1.6" step="0.05" value="1.0" />
+          </label>
+        </div>
+
         <div class="chip-section">
           <div class="chip-label">视图通道</div>
           <div class="chip-grid" id="viewChips">
@@ -345,6 +362,7 @@
           <div class="import-mode-tabs" id="importModeTabs" role="tablist" aria-label="导入模式">
             <button class="import-mode-tab active" type="button" role="tab" aria-selected="true" data-mode="single">普通图片生 3D</button>
             <button class="import-mode-tab" type="button" role="tab" aria-selected="false" data-mode="sheet">2×2 G-Buffer</button>
+            <button class="import-mode-tab" type="button" role="tab" aria-selected="false" data-mode="parallax25d">2.5D 多层</button>
           </div>
 
           <div class="upload-row">
@@ -388,6 +406,18 @@
                 </div>
               </div>
 
+              <div id="parallaxOptions" hidden>
+                <p class="upload-tip">
+                  选择 2–6 张按远→近排序的原生透明 PNG/WebP 图层（如 L1、L2、L3），支持下方调序。
+                </p>
+                <div class="chip-grid" id="importFxChips" role="group" aria-label="2.5D 氛围特效">
+                  <button class="chip-btn active" type="button" data-fx="rain">雨丝</button>
+                  <button class="chip-btn" type="button" data-fx="stars">星尘</button>
+                  <button class="chip-btn" type="button" data-fx="embers">余烬</button>
+                  <button class="chip-btn" type="button" data-fx="none">无特效</button>
+                </div>
+              </div>
+
               <div class="back-upload-row">
                 <label class="mini-file-btn">
                   <span>自定义卡背图</span>
@@ -397,6 +427,14 @@
               </div>
               <div class="back-hint" id="backFileHint">未选择自定义卡背（使用内置款）</div>
             </div>
+          </div>
+
+          <div class="parallax-layers-box" id="parallaxLayersBox" hidden>
+            <div class="parallax-layers-head">
+              <span>图层顺序（远景 → 前景）</span>
+              <button class="mini-clear-btn" id="clearParallaxBtn" type="button">清空重选</button>
+            </div>
+            <div class="parallax-layers-list" id="parallaxLayersList"></div>
           </div>
 
           <div class="calib-box" id="calibBox" hidden>

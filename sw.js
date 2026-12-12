@@ -1,4 +1,4 @@
-const CACHE_NAME = 'charizard-h5-v8';
+const CACHE_NAME = 'charizard-h5-v9';
 
 const PRECACHE_URLS = [
   './',
@@ -11,10 +11,15 @@ const PRECACHE_URLS = [
   './gbuffer-worker.js',
   './depth-worker.js',
   './single-card-generator.js',
+  './parallax-renderer.js',
   './relight-card.js',
   './cards.json',
   './manifest.json',
   './assets/gbuffer_2x2.webp',
+  './assets/rainy-umbrella/L1.webp',
+  './assets/rainy-umbrella/L2.webp',
+  './assets/rainy-umbrella/L3.webp',
+  './assets/rainy-umbrella/thumb.webp',
   './assets/icon-192.png',
   './assets/icon-512.png',
 ];
