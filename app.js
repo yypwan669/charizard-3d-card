@@ -4,6 +4,8 @@ import {
   saveUserCard,
   deleteUserCard,
   saveCardOverrides,
+  naturalSortFiles,
+  processUploadedParallaxLayers,
   processUploadedSheet,
   processUploadedBack,
   exportBinderJson,
@@ -32,6 +34,13 @@ const FOIL_MODE_NAMES = {
   pbr: '纯物理棚拍',
 };
 
+const FX_MODE_NAMES = {
+  rain: '雨丝',
+  stars: '星尘',
+  embers: '余烬',
+  none: '关闭',
+};
+
 const LS_ACTIVE_CARD = 'charizard-h5-active-card';
 const LS_SLAB_ENABLED = 'charizard-h5-slab-enabled';
 
@@ -48,7 +57,6 @@ const gestureHint = document.getElementById('gestureHint');
 // Views
 const homeView = document.getElementById('homeView');
 const detailView = document.getElementById('detailView');
-const homeCountBadge = document.getElementById('homeCountBadge');
 const homeCountNum = document.getElementById('homeCountNum');
 const galleryTabs = document.getElementById('galleryTabs');
 const tabCountAll = document.getElementById('tabCountAll');
@@ -88,7 +96,13 @@ const drawerBtn = document.getElementById('drawerBtn');
 const drawer = document.getElementById('drawer');
 const drawerScrim = document.getElementById('drawerScrim');
 const closeDrawerBtn = document.getElementById('closeDrawerBtn');
+const parallaxFxSection = document.getElementById('parallaxFxSection');
+const fxChips = document.getElementById('fxChips');
+const rangeFxIntensity = document.getElementById('rangeFxIntensity');
+const valFxIntensity = document.getElementById('valFxIntensity');
 const viewChips = document.getElementById('viewChips');
+const viewClayBtn = viewChips.querySelector('[data-debug="clay"]');
+const viewQuadBtn = viewChips.querySelector('[data-debug="quad"]');
 const motionChips = document.getElementById('motionChips');
 const colorLightInput = document.getElementById('colorLight');
 const colorRimInput = document.getElementById('colorRim');
@@ -118,6 +132,11 @@ const singleOptions = document.getElementById('singleOptions');
 const singleEngineTabs = document.getElementById('singleEngineTabs');
 const singleTip = document.getElementById('singleTip');
 const sheetOptions = document.getElementById('sheetOptions');
+const parallaxOptions = document.getElementById('parallaxOptions');
+const importFxChips = document.getElementById('importFxChips');
+const parallaxLayersBox = document.getElementById('parallaxLayersBox');
+const parallaxLayersList = document.getElementById('parallaxLayersList');
+const clearParallaxBtn = document.getElementById('clearParallaxBtn');
 const calibrateCheck = document.getElementById('calibrateCheck');
 const hiResRow = document.getElementById('hiResRow');
 const hiResFileInput = document.getElementById('hiResFileInput');
@@ -150,16 +169,20 @@ let galleryFilter = 'all';
 let suppressNextPopState = false;
 let activeCardDirty = false;
 let activeSheetUrl = '';
+let activeLayerUrls = [];
 let activeBackUrl = '';
 let galleryThumbUrls = [];
 
 let editingCardId = null;
 let importMode = 'single';
 let singleEngine = 'ai';
+let importFxType = 'rain';
 let pendingSheet = null;
+let pendingParallax = null;
 let pendingBackBlob = undefined;
 let importPreviewUrl = '';
 let rawSheetFile = null;
+let rawParallaxFiles = [];
 let rawHiResFile = null;
 let pendingVerifyUrl = '';
 let showingVerify = false;
@@ -238,6 +261,12 @@ function setActiveViewChip(debugMode) {
   });
 }
 
+function setActiveFxChip(container, fxType) {
+  container.querySelectorAll('.chip-btn').forEach((el) => {
+    el.classList.toggle('active', el.dataset.fx === fxType);
+  });
+}
+
 function syncControlsFromCard(cardObj) {
   const p = cardObj.params;
   document.getElementById('rangeDepth').value = p.depth;
@@ -248,6 +277,12 @@ function syncControlsFromCard(cardObj) {
   document.getElementById('valMetallic').textContent = Number(p.metallic).toFixed(2);
   document.getElementById('rangeFoil').value = p.foil;
   document.getElementById('valFoil').textContent = Number(p.foil).toFixed(2);
+
+  const fxType = p.fxType || 'rain';
+  const fxIntensity = Number(p.fxIntensity ?? 1.0);
+  rangeFxIntensity.value = fxIntensity;
+  valFxIntensity.textContent = fxIntensity.toFixed(2);
+  setActiveFxChip(fxChips, fxType);
 
   colorLightInput.value = p.lightColor || '#fff0d4';
   colorRimInput.value = p.rimColor || '#ff8a3d';
@@ -276,6 +311,11 @@ async function selectCard(cardObj, { playAwaken = false } = {}) {
   slabSerialEl.textContent = cardObj.serial || cardObj.subtitle || 'COLLECTOR · 3D HOLO';
   slabGradeEl.textContent = gradePart;
 
+  const isParallax = cardObj.kind === 'parallax25d';
+  parallaxFxSection.hidden = !isParallax;
+  viewClayBtn.textContent = isParallax ? '景深分层' : '白模打光';
+  viewQuadBtn.textContent = isParallax ? '分层展开' : '2×2 原表';
+
   syncControlsFromCard(cardObj);
 
   // Custom back or built-in back
@@ -291,25 +331,55 @@ async function selectCard(cardObj, { playAwaken = false } = {}) {
     card.setBackStyle(cardObj.params.backStyle || 'astrolabe');
   }
 
-  // Load 2x2 sheet
+  // Revoke any previous sheet/layer URLs
   if (activeSheetUrl) {
     URL.revokeObjectURL(activeSheetUrl);
     activeSheetUrl = '';
   }
-  let sheetUrl = cardObj.src;
-  if (cardObj.sheetBlob) {
-    activeSheetUrl = URL.createObjectURL(cardObj.sheetBlob);
-    sheetUrl = activeSheetUrl;
-  }
+  activeLayerUrls.forEach((u) => URL.revokeObjectURL(u));
+  activeLayerUrls = [];
 
-  const autoSmooth = Boolean(cardObj.autoSmooth);
-  if (autoSmooth) card.setAttribute('auto-smooth', '');
-  else card.removeAttribute('auto-smooth');
+  if (isParallax) {
+    card.removeAttribute('auto-smooth');
+    const layerDefs = (cardObj.layers || []).map((l, idx) => {
+      let src = l.src;
+      if (l.blob instanceof Blob) {
+        src = URL.createObjectURL(l.blob);
+        activeLayerUrls.push(src);
+      }
+      return {
+        src,
+        label: l.name || `L${idx + 1}`,
+        depth: l.depth,
+        overscan: l.overscan,
+        bobY: l.bobY,
+        rotDeg: l.rotDeg,
+      };
+    });
+    try {
+      await card.loadLayers(layerDefs, {
+        fxType: cardObj.params.fxType || 'rain',
+        fxIntensity: cardObj.params.fxIntensity ?? 1.0,
+      });
+    } catch {
+      showToast('2.5D 图层加载失败');
+    }
+  } else {
+    let sheetUrl = cardObj.src;
+    if (cardObj.sheetBlob) {
+      activeSheetUrl = URL.createObjectURL(cardObj.sheetBlob);
+      sheetUrl = activeSheetUrl;
+    }
 
-  try {
-    await card.loadSheet(sheetUrl, { autoSmooth });
-  } catch {
-    showToast('卡牌贴图加载失败');
+    const autoSmooth = Boolean(cardObj.autoSmooth);
+    if (autoSmooth) card.setAttribute('auto-smooth', '');
+    else card.removeAttribute('auto-smooth');
+
+    try {
+      await card.loadSheet(sheetUrl, { autoSmooth });
+    } catch {
+      showToast('卡牌贴图加载失败');
+    }
   }
 
   const idleSpin = currentView === 'home' ? 'none' : cardObj.params.spinMode || 'float';
@@ -351,7 +421,7 @@ function renderGalleryGrid() {
     const emptyText = document.createElement('div');
     emptyText.textContent =
       galleryFilter === 'custom'
-        ? '还没有自定义闪卡，导入一张 2×2 G-Buffer 图开始制作'
+        ? '还没有自定义闪卡，导入图片或 2.5D 多层透明图开始制作'
         : '暂无符合条件的闪卡';
     empty.appendChild(emptyText);
 
@@ -370,12 +440,13 @@ function renderGalleryGrid() {
   }
 
   for (const item of filteredDeck) {
+    const isParallax = item.kind === 'parallax25d';
     const tile = document.createElement('div');
     tile.className = 'gallery-card';
     tile.style.setProperty('--tile-accent', item.accent || '#ff7a2f');
 
     const thumb = document.createElement('div');
-    const useCrop = !item.thumbBlob;
+    const useCrop = !item.thumbBlob && !isParallax;
     thumb.className = `gallery-thumb${useCrop ? ' q1-crop' : ''}`;
 
     const img = document.createElement('img');
@@ -390,8 +461,12 @@ function renderGalleryGrid() {
     thumb.appendChild(img);
 
     const tag = document.createElement('span');
-    tag.className = 'gallery-tag';
-    tag.textContent = item.builtin ? '内置' : '自定义';
+    tag.className = `gallery-tag${isParallax ? ' is-25d' : ''}`;
+    if (isParallax) {
+      tag.textContent = item.builtin ? '内置 · 2.5D' : `2.5D · ${item.layers?.length || 0}层`;
+    } else {
+      tag.textContent = item.builtin ? '内置' : '自定义';
+    }
     thumb.appendChild(tag);
 
     const grade = document.createElement('span');
@@ -572,7 +647,8 @@ closeBackupBtn.addEventListener('click', () => setBackupOpen(false));
 
 // Import / Edit Modal
 function setImportMode(mode, { rerun = false } = {}) {
-  importMode = mode === 'sheet' ? 'sheet' : 'single';
+  importMode =
+    mode === 'sheet' || mode === 'parallax25d' ? mode : 'single';
   importModeTabs.querySelectorAll('.import-mode-tab').forEach((btn) => {
     const active = btn.dataset.mode === importMode;
     btn.classList.toggle('active', active);
@@ -580,12 +656,24 @@ function setImportMode(mode, { rerun = false } = {}) {
   });
   singleOptions.hidden = importMode !== 'single';
   sheetOptions.hidden = importMode !== 'sheet';
-  sheetEmptyLabel.textContent = importMode === 'single' ? '选择任意 2D 图片' : '选择 2×2 G-Buffer 图';
-  if (!showingVerify) {
-    toggleVerifyBtn.textContent = importMode === 'single' ? '查看深度校验' : '查看对齐校验';
-  }
-  if (rerun && rawSheetFile && !sheetFileInput.disabled) {
-    runModalSheetPipeline();
+  parallaxOptions.hidden = importMode !== 'parallax25d';
+  sheetFileInput.multiple = importMode === 'parallax25d';
+
+  if (importMode === 'parallax25d') {
+    sheetEmptyLabel.textContent = '多选 2–6 张图层';
+    calibBox.hidden = true;
+    parallaxLayersBox.hidden = rawParallaxFiles.length === 0;
+  } else {
+    sheetEmptyLabel.textContent =
+      importMode === 'single' ? '选择任意 2D 图片' : '选择 2×2 G-Buffer 图';
+    parallaxLayersBox.hidden = true;
+    if (!showingVerify) {
+      toggleVerifyBtn.textContent =
+        importMode === 'single' ? '查看深度校验' : '查看对齐校验';
+    }
+    if (rerun && rawSheetFile && !sheetFileInput.disabled) {
+      runModalSheetPipeline();
+    }
   }
 }
 
@@ -603,13 +691,172 @@ function setSingleEngine(engine, { rerun = false } = {}) {
   }
 }
 
+function setImportFxType(fxType) {
+  importFxType = fxType || 'rain';
+  setActiveFxChip(importFxChips, importFxType);
+}
+
+function renderParallaxLayersList() {
+  parallaxLayersList.innerHTML = '';
+  const n = rawParallaxFiles.length;
+  parallaxLayersBox.hidden = n === 0;
+  if (!n) return;
+
+  rawParallaxFiles.forEach((file, idx) => {
+    const row = document.createElement('div');
+    row.className = 'parallax-layer-row';
+
+    const meta = document.createElement('div');
+    meta.className = 'parallax-layer-meta';
+
+    const badge = document.createElement('span');
+    badge.className = 'parallax-layer-badge';
+    if (idx === 0) badge.textContent = `L1 远景`;
+    else if (idx === n - 1) badge.textContent = `L${idx + 1} 前景`;
+    else badge.textContent = `L${idx + 1} 中景`;
+
+    const name = document.createElement('span');
+    name.className = 'parallax-layer-name';
+    name.textContent = file.name;
+
+    meta.appendChild(badge);
+    meta.appendChild(name);
+
+    const btns = document.createElement('div');
+    btns.className = 'parallax-layer-btns';
+
+    const upBtn = document.createElement('button');
+    upBtn.type = 'button';
+    upBtn.className = 'parallax-layer-btn';
+    upBtn.textContent = '↑';
+    upBtn.title = '上移（更远景）';
+    upBtn.disabled = idx === 0;
+    upBtn.addEventListener('click', () => {
+      if (idx === 0) return;
+      [rawParallaxFiles[idx - 1], rawParallaxFiles[idx]] = [
+        rawParallaxFiles[idx],
+        rawParallaxFiles[idx - 1],
+      ];
+      renderParallaxLayersList();
+      runParallaxLayersPipeline();
+    });
+
+    const downBtn = document.createElement('button');
+    downBtn.type = 'button';
+    downBtn.className = 'parallax-layer-btn';
+    downBtn.textContent = '↓';
+    downBtn.title = '下移（更前景）';
+    downBtn.disabled = idx === n - 1;
+    downBtn.addEventListener('click', () => {
+      if (idx >= n - 1) return;
+      [rawParallaxFiles[idx + 1], rawParallaxFiles[idx]] = [
+        rawParallaxFiles[idx],
+        rawParallaxFiles[idx + 1],
+      ];
+      renderParallaxLayersList();
+      runParallaxLayersPipeline();
+    });
+
+    const delBtn = document.createElement('button');
+    delBtn.type = 'button';
+    delBtn.className = 'parallax-layer-btn danger';
+    delBtn.textContent = '✕';
+    delBtn.title = '移除该层';
+    delBtn.addEventListener('click', () => {
+      rawParallaxFiles.splice(idx, 1);
+      renderParallaxLayersList();
+      runParallaxLayersPipeline();
+    });
+
+    btns.appendChild(upBtn);
+    btns.appendChild(downBtn);
+    btns.appendChild(delBtn);
+    row.appendChild(meta);
+    row.appendChild(btns);
+    parallaxLayersList.appendChild(row);
+  });
+}
+
+async function runParallaxLayersPipeline() {
+  const runId = ++calibRunId;
+  pendingParallax = null;
+
+  if (rawParallaxFiles.length === 0) {
+    if (!editingCardId) {
+      if (importPreviewUrl) {
+        URL.revokeObjectURL(importPreviewUrl);
+        importPreviewUrl = '';
+      }
+      sheetPreviewImg.hidden = true;
+      sheetPreviewImg.src = '';
+      sheetPreviewEmpty.style.display = 'flex';
+    }
+    return;
+  }
+
+  if (rawParallaxFiles.length < 2) {
+    if (importPreviewUrl) URL.revokeObjectURL(importPreviewUrl);
+    importPreviewUrl = URL.createObjectURL(rawParallaxFiles[0]);
+    sheetPreviewImg.src = importPreviewUrl;
+    sheetPreviewImg.hidden = false;
+    sheetPreviewEmpty.style.display = 'none';
+    showToast('已选 1 张，请继续添加至少 1 张透明图层（共 2–6 张）', 2400);
+    return;
+  }
+
+  isCalibrating = true;
+  submitImportBtn.disabled = true;
+  submitImportBtn.textContent = '合成多层预览中...';
+
+  try {
+    const res = await processUploadedParallaxLayers(rawParallaxFiles);
+    if (runId !== calibRunId) return;
+
+    pendingParallax = res;
+    if (importPreviewUrl) URL.revokeObjectURL(importPreviewUrl);
+    importPreviewUrl = URL.createObjectURL(res.thumbBlob);
+    sheetPreviewImg.src = importPreviewUrl;
+    sheetPreviewImg.hidden = false;
+    sheetPreviewEmpty.style.display = 'none';
+    cardAccentInput.value = res.accent;
+    if (!cardNameInput.value.trim()) {
+      cardNameInput.value = `2.5D 视差卡 (${res.layers.length}层)`;
+    }
+    haptic(10);
+  } catch (err) {
+    if (runId !== calibRunId) return;
+    showToast(err?.message || '多层图片合成失败');
+  } finally {
+    if (runId === calibRunId) {
+      isCalibrating = false;
+      submitImportBtn.disabled = false;
+      submitImportBtn.textContent = '保存到卡册';
+    }
+  }
+}
+
+function handleParallaxFiles(files) {
+  const imageFiles = [...(files || [])].filter((f) => f && f.type.startsWith('image/'));
+  if (!imageFiles.length) return;
+
+  if (rawParallaxFiles.length === 0) {
+    rawParallaxFiles = naturalSortFiles(imageFiles).slice(0, 6);
+  } else {
+    rawParallaxFiles = [...rawParallaxFiles, ...naturalSortFiles(imageFiles)].slice(0, 6);
+  }
+  renderParallaxLayersList();
+  runParallaxLayersPipeline();
+}
+
 function resetImportForm() {
   calibRunId++;
   isCalibrating = false;
   editingCardId = null;
   pendingSheet = null;
+  pendingParallax = null;
   pendingBackBlob = undefined;
   rawSheetFile = null;
+  rawParallaxFiles = [];
   rawHiResFile = null;
   showingVerify = false;
   if (importPreviewUrl) {
@@ -622,6 +869,7 @@ function resetImportForm() {
   }
   sheetDrop.classList.remove('dragover');
   sheetFileInput.disabled = false;
+  sheetFileInput.multiple = false;
   sheetFileInput.value = '';
   hiResFileInput.value = '';
   backFileInput.value = '';
@@ -640,11 +888,14 @@ function resetImportForm() {
   calibResultRow.hidden = true;
   calibErrorRow.hidden = true;
   calibErrorText.textContent = '';
+  parallaxLayersList.innerHTML = '';
+  parallaxLayersBox.hidden = true;
   toggleVerifyBtn.hidden = false;
   toggleVerifyBtn.classList.remove('active');
   importModeTabs.hidden = false;
   setImportMode('single');
   setSingleEngine('ai');
+  setImportFxType('rain');
   submitImportBtn.disabled = false;
   submitImportBtn.textContent = '保存到卡册';
   cardNameInput.value = '';
@@ -672,7 +923,13 @@ function openImportModal(existingCard = null) {
       importModeTabs.hidden = true;
       singleOptions.hidden = true;
       sheetOptions.hidden = true;
+      parallaxOptions.hidden = true;
       sheetFileInput.disabled = true;
+    } else if (existingCard.kind === 'parallax25d') {
+      importModeTabs.hidden = true;
+      sheetFileInput.disabled = false;
+      setImportMode('parallax25d');
+      setImportFxType(existingCard.params?.fxType || 'rain');
     } else {
       importModeTabs.hidden = false;
       sheetFileInput.disabled = false;
@@ -732,6 +989,21 @@ singleEngineTabs.addEventListener('click', (e) => {
   setSingleEngine(nextEngine, { rerun: true });
 });
 
+importFxChips.addEventListener('click', (e) => {
+  const btn = e.target.closest('.chip-btn');
+  if (!btn) return;
+  haptic(6);
+  setImportFxType(btn.dataset.fx);
+});
+
+clearParallaxBtn.addEventListener('click', () => {
+  rawParallaxFiles = [];
+  pendingParallax = null;
+  sheetFileInput.value = '';
+  renderParallaxLayersList();
+  runParallaxLayersPipeline();
+});
+
 fallbackFastBtn.addEventListener('click', () => {
   haptic(8);
   setSingleEngine('fast', { rerun: true });
@@ -751,9 +1023,13 @@ sheetDrop.addEventListener('drop', (e) => {
   e.preventDefault();
   sheetDrop.classList.remove('dragover');
   if (sheetFileInput.disabled) return;
-  const file = e.dataTransfer?.files?.[0];
-  if (!file || !file.type.startsWith('image/')) return;
-  rawSheetFile = file;
+  const files = [...(e.dataTransfer?.files || [])].filter((f) => f.type.startsWith('image/'));
+  if (!files.length) return;
+  if (importMode === 'parallax25d') {
+    handleParallaxFiles(files);
+    return;
+  }
+  rawSheetFile = files[0];
   runModalSheetPipeline();
 });
 
@@ -887,9 +1163,14 @@ async function runModalSheetPipeline() {
 }
 
 sheetFileInput.addEventListener('change', () => {
-  const file = sheetFileInput.files?.[0];
-  if (!file) return;
-  rawSheetFile = file;
+  const files = [...(sheetFileInput.files || [])];
+  if (!files.length) return;
+  if (importMode === 'parallax25d') {
+    handleParallaxFiles(files);
+    sheetFileInput.value = '';
+    return;
+  }
+  rawSheetFile = files[0];
   runModalSheetPipeline();
 });
 
@@ -960,7 +1241,13 @@ clearBackBtn.addEventListener('click', () => {
 importForm.addEventListener('submit', async (e) => {
   e.preventDefault();
   if (isCalibrating) {
-    showToast(importMode === 'single' ? '正在生成 3D 闪卡，请稍候...' : '正在校准 G-Buffer，请稍候...');
+    showToast(
+      importMode === 'parallax25d'
+        ? '正在处理多层透明图，请稍候...'
+        : importMode === 'single'
+          ? '正在生成 3D 闪卡，请稍候...'
+          : '正在校准 G-Buffer，请稍候...'
+    );
     return;
   }
   const name = cardNameInput.value.trim();
@@ -969,9 +1256,15 @@ importForm.addEventListener('submit', async (e) => {
     return;
   }
 
-  if (!editingCardId && !pendingSheet) {
-    showToast(importMode === 'single' ? '请先选择一张 2D 图片' : '请先选择一张 2×2 G-Buffer 图');
-    return;
+  if (!editingCardId) {
+    if (importMode === 'parallax25d' && !pendingParallax) {
+      showToast('请至少选择 2 张按远→近排列的透明图层');
+      return;
+    }
+    if (importMode !== 'parallax25d' && !pendingSheet) {
+      showToast(importMode === 'single' ? '请先选择一张 2D 图片' : '请先选择一张 2×2 G-Buffer 图');
+      return;
+    }
   }
 
   if (editingCardId) {
@@ -984,9 +1277,17 @@ importForm.addEventListener('submit', async (e) => {
       grade: cardGradeInput.value.trim() || 'GEM MT 10',
       accent: cardAccentInput.value || deck[idx].accent,
       autoSmooth: false,
+      params: { ...deck[idx].params },
       updatedAt: Date.now(),
     };
-    if (pendingSheet && !target.builtin) {
+    if (target.kind === 'parallax25d') {
+      if (pendingParallax) {
+        target.layers = pendingParallax.layers;
+        target.thumbBlob = pendingParallax.thumbBlob;
+        target.accent2 = pendingParallax.accent2;
+      }
+      target.params.fxType = importFxType;
+    } else if (pendingSheet && !target.builtin) {
       target.sheetBlob = pendingSheet.sheetBlob;
       target.thumbBlob = pendingSheet.thumbBlob;
       target.accent2 = pendingSheet.accent2;
@@ -1008,26 +1309,65 @@ importForm.addEventListener('submit', async (e) => {
     return;
   }
 
-  const newCard = {
-    id: `card-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-    builtin: false,
-    name,
-    subtitle: 'CUSTOM · 3D HOLO',
-    serial: cardSerialInput.value.trim() || '#CUSTOM',
-    grade: cardGradeInput.value.trim() || 'GEM MT 10',
-    accent: cardAccentInput.value || pendingSheet.accent,
-    accent2: pendingSheet.accent2,
-    sheetBlob: pendingSheet.sheetBlob,
-    thumbBlob: pendingSheet.thumbBlob,
-    backBlob: pendingBackBlob || null,
-    autoSmooth: false,
-    params: {
-      ...DEFAULT_BUILTIN_CARD.params,
-      rimColor: cardAccentInput.value || pendingSheet.accent,
-    },
-    createdAt: Date.now(),
-    updatedAt: Date.now(),
-  };
+  let newCard;
+  if (importMode === 'parallax25d') {
+    const accent = cardAccentInput.value || pendingParallax.accent;
+    newCard = {
+      id: `card-25d-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      kind: 'parallax25d',
+      builtin: false,
+      name,
+      subtitle: 'CUSTOM · 2.5D RGBA',
+      serial: cardSerialInput.value.trim() || `#${pendingParallax.layers.length} LAYERS`,
+      grade: cardGradeInput.value.trim() || '2.5D PRO',
+      accent,
+      accent2: pendingParallax.accent2,
+      layers: pendingParallax.layers,
+      thumbBlob: pendingParallax.thumbBlob,
+      backBlob: pendingBackBlob || null,
+      autoSmooth: false,
+      params: {
+        ...DEFAULT_BUILTIN_CARD.params,
+        depth: 0.088,
+        normalScale: 1.0,
+        lightPower: 1.15,
+        lightColor: '#d9e8ff',
+        rimColor: accent,
+        metallic: 0.65,
+        shadowStr: 0.35,
+        foil: 0.45,
+        foilMode: 'pbr',
+        backStyle: 'cyber',
+        spinMode: 'float',
+        fxType: importFxType,
+        fxIntensity: 1.0,
+      },
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+    };
+  } else {
+    newCard = {
+      id: `card-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      kind: 'gbuffer',
+      builtin: false,
+      name,
+      subtitle: 'CUSTOM · 3D HOLO',
+      serial: cardSerialInput.value.trim() || '#CUSTOM',
+      grade: cardGradeInput.value.trim() || 'GEM MT 10',
+      accent: cardAccentInput.value || pendingSheet.accent,
+      accent2: pendingSheet.accent2,
+      sheetBlob: pendingSheet.sheetBlob,
+      thumbBlob: pendingSheet.thumbBlob,
+      backBlob: pendingBackBlob || null,
+      autoSmooth: false,
+      params: {
+        ...DEFAULT_BUILTIN_CARD.params,
+        rimColor: cardAccentInput.value || pendingSheet.accent,
+      },
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+    };
+  }
 
   await saveUserCard(newCard);
   const customInsertIdx = deck.findIndex((c) => !c.builtin);
@@ -1084,6 +1424,24 @@ foilRow.addEventListener('click', (e) => {
   setActiveFoilPill(mode);
   haptic(8);
   showToast(`已切换：${FOIL_MODE_NAMES[mode] || mode}`, 1500);
+});
+
+fxChips.addEventListener('click', (e) => {
+  const btn = e.target.closest('.chip-btn');
+  if (!btn || !activeCard) return;
+  const fxType = btn.dataset.fx || 'none';
+  activeCard.params.fxType = fxType;
+  card.setParams({ fxType });
+  setActiveFxChip(fxChips, fxType);
+  haptic(8);
+  showToast(`已切换特效：${FX_MODE_NAMES[fxType] || fxType}`, 1500);
+});
+
+rangeFxIntensity.addEventListener('input', () => {
+  const v = Number(rangeFxIntensity.value);
+  valFxIntensity.textContent = v.toFixed(2);
+  card.setParams({ fxIntensity: v });
+  if (activeCard) activeCard.params.fxIntensity = v;
 });
 
 let gyroActive = false;

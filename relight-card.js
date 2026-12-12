@@ -21,6 +21,8 @@
  * Zero external dependencies. Drop into any HTML page via <script type="module" src="relight-card.js"></script>.
  */
 
+import { ParallaxLayerRenderer } from './parallax-renderer.js';
+
 const VERT_SRC = `#version 100
 attribute vec2 aPos;
 varying vec2 vUv;
@@ -806,6 +808,9 @@ export class RelightCardElement extends HTMLElement {
           height: 100%;
           border-radius: inherit;
         }
+        canvas[hidden] {
+          display: none;
+        }
         .rim-sheen {
           pointer-events: none;
           position: absolute;
@@ -881,7 +886,8 @@ export class RelightCardElement extends HTMLElement {
         <div class="edge-slice edge-s5"></div>
 
         <div class="face face-front" part="front">
-          <canvas part="canvas"></canvas>
+          <canvas class="gl-canvas" part="canvas"></canvas>
+          <canvas class="parallax-canvas" part="parallax-canvas" hidden></canvas>
           <div class="rim-sheen"></div>
         </div>
 
@@ -900,7 +906,10 @@ export class RelightCardElement extends HTMLElement {
     this._faceBack = this.shadowRoot.querySelector('.face-back');
     this._backArtSlot = this.shadowRoot.querySelector('.back-art-slot');
     this._backCustomImg = this.shadowRoot.querySelector('.back-custom-img');
-    this._canvas = this.shadowRoot.querySelector('canvas');
+    this._canvas = this.shadowRoot.querySelector('.gl-canvas');
+    this._parallaxCanvas = this.shadowRoot.querySelector('.parallax-canvas');
+    this._renderMode = 'gbuffer';
+    this._parallaxRenderer = new ParallaxLayerRenderer(this._parallaxCanvas);
 
     this._state = {
       backStyle: 'gemini',
@@ -923,6 +932,8 @@ export class RelightCardElement extends HTMLElement {
       spinMode: 'none',     // 'none' | 'float' | 'turntable'
       gyroEnabled: false,
       interactive: true,
+      fxType: 'rain',
+      fxIntensity: 1.0,
     };
 
     // Full 360° yaw + ±58° pitch orbit state (in degrees) + responsive hover tilt overlay
@@ -1054,6 +1065,11 @@ export class RelightCardElement extends HTMLElement {
     if ('spinMode' in patch) s.spinMode = patch.spinMode || 'none';
     if ('autoFloat' in patch) s.spinMode = patch.autoFloat ? 'float' : (s.spinMode === 'float' ? 'none' : s.spinMode);
     if ('autoSmooth' in patch) s.autoSmooth = Boolean(patch.autoSmooth);
+    if ('fxType' in patch) s.fxType = patch.fxType || 'none';
+    if ('fxIntensity' in patch) s.fxIntensity = Number(patch.fxIntensity);
+    if (('fxType' in patch || 'fxIntensity' in patch) && this._parallaxRenderer) {
+      this._parallaxRenderer.setFx(s.fxType, s.fxIntensity);
+    }
   }
 
   /** Set absolute orbit angle in degrees (yaw: unlimited 360°, pitch: -58°..58°). */
@@ -1172,7 +1188,14 @@ export class RelightCardElement extends HTMLElement {
     return true;
   }
 
+  getCaptureCanvas() {
+    return this._renderMode === 'parallax' ? this._parallaxCanvas : this._canvas;
+  }
+
   async loadSheet(srcOrSource, { autoSmooth } = {}) {
+    this._renderMode = 'gbuffer';
+    if (this._canvas) this._canvas.hidden = false;
+    if (this._parallaxCanvas) this._parallaxCanvas.hidden = true;
     const doSmooth = autoSmooth ?? this._state.autoSmooth;
     let source = srcOrSource;
     if (typeof srcOrSource === 'string') {
@@ -1186,7 +1209,60 @@ export class RelightCardElement extends HTMLElement {
     }
     const uploadSource = doSmooth ? browserAntiTearProcess(source) : source;
     this._uploadTexture(uploadSource);
-    this.dispatchEvent(new CustomEvent('load', { detail: { width: this._texSize[0], height: this._texSize[1] } }));
+    this._resize();
+    this.dispatchEvent(new CustomEvent('load', { detail: { mode: 'gbuffer', width: this._texSize[0], height: this._texSize[1] } }));
+  }
+
+  async loadLayers(layerDefs, { fxType, fxIntensity } = {}) {
+    const list = Array.isArray(layerDefs) ? layerDefs : [];
+    if (!list.length) {
+      throw new Error('No parallax layers provided');
+    }
+
+    const loaded = await Promise.all(
+      list.map(
+        (item, idx) =>
+          new Promise((resolve, reject) => {
+            const img = new Image();
+            let objUrl = '';
+            img.crossOrigin = 'anonymous';
+            img.onload = () => {
+              if (objUrl) URL.revokeObjectURL(objUrl);
+              resolve({
+                img,
+                label: item.label || item.name || `L${idx + 1}`,
+                depth: item.depth,
+                overscan: item.overscan,
+                bobY: item.bobY,
+                rotDeg: item.rotDeg,
+              });
+            };
+            img.onerror = () => {
+              if (objUrl) URL.revokeObjectURL(objUrl);
+              reject(new Error(`Failed to load layer ${idx + 1}`));
+            };
+            if (item.blob instanceof Blob) {
+              objUrl = URL.createObjectURL(item.blob);
+              img.src = objUrl;
+            } else {
+              img.src = item.src;
+            }
+          })
+      )
+    );
+
+    this._renderMode = 'parallax';
+    if (this._canvas) this._canvas.hidden = true;
+    if (this._parallaxCanvas) this._parallaxCanvas.hidden = false;
+
+    this._parallaxRenderer.setLayers(loaded);
+    if (fxType !== undefined) this._state.fxType = fxType;
+    if (fxIntensity !== undefined) this._state.fxIntensity = Number(fxIntensity);
+    this._parallaxRenderer.setFx(this._state.fxType, this._state.fxIntensity);
+
+    this._ready = true;
+    this._resize();
+    this.dispatchEvent(new CustomEvent('load', { detail: { mode: 'parallax', count: loaded.length } }));
   }
 
   _initWebGL() {
@@ -1267,6 +1343,10 @@ export class RelightCardElement extends HTMLElement {
       this._canvas.width = w;
       this._canvas.height = h;
       this._gl?.viewport(0, 0, w, h);
+    }
+    if (this._parallaxCanvas && (this._parallaxCanvas.width !== w || this._parallaxCanvas.height !== h)) {
+      this._parallaxCanvas.width = w;
+      this._parallaxCanvas.height = h;
     }
   }
 
@@ -1464,13 +1544,26 @@ export class RelightCardElement extends HTMLElement {
     this._faceBack.style.setProperty('--bangle', `${bangle.toFixed(1)}deg`);
     this._faceBack.style.setProperty('--bholo', bholo.toFixed(2));
 
-    this._render(elapsed, shaderTiltX, shaderTiltY);
+    this._render(elapsed, dt, shaderTiltX, shaderTiltY);
     this._raf = requestAnimationFrame(this._tick);
   }
 
-  _render(elapsed, tiltX, tiltY) {
+  _render(elapsed, dt, tiltX, tiltY) {
+    if (!this._ready) return;
+    if (this._renderMode === 'parallax') {
+      this._parallaxRenderer.render({
+        elapsed,
+        dt,
+        tiltX,
+        tiltY,
+        state: this._state,
+        light: this._light,
+      });
+      return;
+    }
+
     const gl = this._gl;
-    if (!gl || !this._ready) return;
+    if (!gl) return;
     const u = this._u;
     const s = this._state;
 
