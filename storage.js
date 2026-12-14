@@ -5,6 +5,7 @@ const STORE_OVERRIDES = 'overrides';
 
 export const DEFAULT_BUILTIN_CARD = {
   id: 'builtin-charizard',
+  kind: 'gbuffer',
   builtin: true,
   name: '喷火龙 GX',
   subtitle: 'CHARIZARD · 3D HOLO',
@@ -26,6 +27,8 @@ export const DEFAULT_BUILTIN_CARD = {
     foilMode: 'prism',
     backStyle: 'astrolabe',
     spinMode: 'float',
+    fxType: 'none',
+    fxIntensity: 1.0,
   },
 };
 
@@ -82,6 +85,7 @@ async function fetchBuiltinManifest() {
     return list.map((item) => ({
       ...structuredClone(DEFAULT_BUILTIN_CARD),
       ...item,
+      kind: item.kind || (Array.isArray(item.layers) && item.layers.length ? 'parallax25d' : 'gbuffer'),
       builtin: true,
       params: { ...DEFAULT_BUILTIN_CARD.params, ...(item.params || {}) },
     }));
@@ -127,6 +131,7 @@ export async function loadAllCards() {
   const sortedUser = userCards
     .map((c) => ({
       ...c,
+      kind: c.kind || (Array.isArray(c.layers) && c.layers.length ? 'parallax25d' : 'gbuffer'),
       builtin: false,
       params: { ...DEFAULT_BUILTIN_CARD.params, ...(c.params || {}) },
     }))
@@ -263,6 +268,76 @@ export function extractPaletteFromQuadrant(ctx, w, h) {
   return { accent, accent2 };
 }
 
+export function naturalSortFiles(files) {
+  return [...files].sort((a, b) =>
+    (a?.name || '').localeCompare(b?.name || '', undefined, {
+      numeric: true,
+      sensitivity: 'base',
+    })
+  );
+}
+
+export async function processUploadedParallaxLayers(files, { maxWidth = 1080 } = {}) {
+  const list = [...(files || [])].slice(0, 8);
+  if (list.length < 2) {
+    throw new Error('请至少选择 2 张按远→近排列的图层（如 L1、L2、L3）');
+  }
+
+  const loadedImgs = await Promise.all(list.map((file) => loadImageFromFile(file)));
+  const n = loadedImgs.length;
+  const processedLayers = [];
+
+  for (let i = 0; i < n; i++) {
+    const img = loadedImgs[i];
+    const srcW = img.naturalWidth || img.width;
+    const srcH = img.naturalHeight || img.height;
+    const scale = srcW > maxWidth ? maxWidth / srcW : 1;
+    const targetW = Math.max(32, Math.round(srcW * scale));
+    const targetH = Math.max(32, Math.round(srcH * scale));
+
+    const canvas = document.createElement('canvas');
+    canvas.width = targetW;
+    canvas.height = targetH;
+    const ctx = canvas.getContext('2d');
+    ctx.clearRect(0, 0, targetW, targetH);
+    ctx.drawImage(img, 0, 0, targetW, targetH);
+
+    const blob = await canvasToBlob(canvas, 0.95);
+    const t = n <= 1 ? 0.5 : i / (n - 1);
+    const isFront = i === n - 1;
+    processedLayers.push({
+      blob,
+      name: list[i].name || `L${i + 1}.png`,
+      depth: Number((-0.35 + t * 1.2).toFixed(3)),
+      overscan: Number((1.1 + t * 0.04).toFixed(3)),
+      bobY: isFront ? 3.5 : 0,
+      rotDeg: isFront ? 0.55 : 0,
+    });
+  }
+
+  // Composite back-to-front thumbnail (240x360 cover crop) & extract palette
+  const thumbCanvas = document.createElement('canvas');
+  thumbCanvas.width = 240;
+  thumbCanvas.height = 360;
+  const tCtx = thumbCanvas.getContext('2d', { willReadFrequently: true });
+  tCtx.fillStyle = '#070a12';
+  tCtx.fillRect(0, 0, 240, 360);
+
+  for (const img of loadedImgs) {
+    const sw = img.naturalWidth || img.width;
+    const sh = img.naturalHeight || img.height;
+    const scale = Math.max(240 / sw, 360 / sh);
+    const dw = sw * scale;
+    const dh = sh * scale;
+    tCtx.drawImage(img, (240 - dw) * 0.5, (360 - dh) * 0.5, dw, dh);
+  }
+
+  const { accent, accent2 } = extractPaletteFromQuadrant(tCtx, 240, 360);
+  const thumbBlob = await canvasToBlob(thumbCanvas, 0.9);
+
+  return { layers: processedLayers, thumbBlob, accent, accent2 };
+}
+
 export async function processUploadedSheet(file) {
   const img = await loadImageFromFile(file);
   const srcW = img.naturalWidth || img.width;
@@ -357,6 +432,14 @@ export async function exportBinderJson() {
         sheetBlob: await blobToDataUrl(c.sheetBlob),
         thumbBlob: await blobToDataUrl(c.thumbBlob),
         backBlob: await blobToDataUrl(c.backBlob),
+        layers: Array.isArray(c.layers)
+          ? await Promise.all(
+              c.layers.map(async (l) => ({
+                ...l,
+                blob: await blobToDataUrl(l.blob),
+              }))
+            )
+          : undefined,
       }))
     );
 
@@ -369,7 +452,7 @@ export async function exportBinderJson() {
 
     return JSON.stringify(
       {
-        version: 1,
+        version: 2,
         exportedAt: new Date().toISOString(),
         cards: serCards,
         overrides: serOverrides,
@@ -393,13 +476,23 @@ export async function importBinderJson(file) {
   let importedCount = 0;
   try {
     for (const raw of payload.cards) {
-      if (!raw || !raw.id || !raw.sheetBlob) continue;
+      const hasLayers = Array.isArray(raw?.layers) && raw.layers.length > 0;
+      if (!raw || !raw.id || (!raw.sheetBlob && !hasLayers)) continue;
       const record = {
         ...raw,
+        kind: raw.kind || (hasLayers ? 'parallax25d' : 'gbuffer'),
         builtin: false,
         sheetBlob: await dataUrlToBlob(raw.sheetBlob),
         thumbBlob: await dataUrlToBlob(raw.thumbBlob),
         backBlob: await dataUrlToBlob(raw.backBlob),
+        layers: hasLayers
+          ? await Promise.all(
+              raw.layers.map(async (l) => ({
+                ...l,
+                blob: await dataUrlToBlob(l.blob),
+              }))
+            )
+          : undefined,
       };
       await idbPut(db, STORE_CARDS, record);
       importedCount++;

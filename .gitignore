@@ -1,0 +1,5 @@
+android-live-wallpaper/build/
+android-live-wallpaper/dist/
+*.keystore
+*.jks
+.DS_Store
